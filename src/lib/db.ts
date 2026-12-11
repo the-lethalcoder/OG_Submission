@@ -1,3 +1,4 @@
+
 import { Pool } from "pg";
 
 declare global {
@@ -49,7 +50,8 @@ CREATE TABLE IF NOT EXISTS submissions (
   sprint_id UUID NOT NULL REFERENCES sprints(id) ON DELETE CASCADE,
   member_id UUID NOT NULL REFERENCES members(id) ON DELETE CASCADE,
   r2_key TEXT NOT NULL DEFAULT '',
-  source_type TEXT NOT NULL DEFAULT 'r2' CHECK (source_type IN ('r2', 'youtube', 'drive')),
+  source_type TEXT NOT NULL DEFAULT 'r2'
+    CHECK (source_type IN ('r2', 'youtube', 'drive')),
   external_url TEXT NOT NULL DEFAULT '',
   external_id TEXT NOT NULL DEFAULT '',
   file_name TEXT NOT NULL,
@@ -67,42 +69,59 @@ CREATE TABLE IF NOT EXISTS submission_logs (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   sprint_id UUID NOT NULL REFERENCES sprints(id) ON DELETE CASCADE,
   member_id UUID NOT NULL REFERENCES members(id) ON DELETE CASCADE,
-  action TEXT NOT NULL CHECK (action IN ('uploaded', 'replaced', 'deleted')),
+  action TEXT NOT NULL
+    CHECK (action IN ('uploaded', 'replaced', 'deleted')),
   file_name TEXT NOT NULL,
   logged_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
-CREATE INDEX IF NOT EXISTS idx_members_project ON members(project_id);
-CREATE INDEX IF NOT EXISTS idx_sprints_project ON sprints(project_id, sprint_number);
-CREATE INDEX IF NOT EXISTS idx_sprints_watch_id ON sprints(watch_id);
-CREATE INDEX IF NOT EXISTS idx_submissions_sprint_order ON submissions(sprint_id, presentation_order, submitted_at);
-CREATE INDEX IF NOT EXISTS idx_submission_logs_sprint ON submission_logs(sprint_id, logged_at DESC);
+CREATE INDEX IF NOT EXISTS idx_members_project
+  ON members(project_id);
+
+CREATE INDEX IF NOT EXISTS idx_sprints_project
+  ON sprints(project_id, sprint_number);
+
+CREATE INDEX IF NOT EXISTS idx_sprints_watch_id
+  ON sprints(watch_id);
+
+CREATE INDEX IF NOT EXISTS idx_submissions_sprint_order
+  ON submissions(sprint_id, presentation_order, submitted_at);
+
+CREATE INDEX IF NOT EXISTS idx_submission_logs_sprint
+  ON submission_logs(sprint_id, logged_at DESC);
 `;
 
 function buildPgConnection(connectionString: string) {
   const url = new URL(connectionString);
   const sslMode = url.searchParams.get("sslmode");
+
   const needsSsl =
     Boolean(sslMode && sslMode !== "disable") ||
-    url.hostname.includes("aivencloud.com") ||
     process.env.PGSSLMODE === "require";
 
-  // Remove sslmode from URL so pg-connection-string does not override ssl.rejectUnauthorized
+  // Avoid pg-connection-string overriding SSL configuration.
   url.searchParams.delete("sslmode");
 
   return {
     connectionString: url.toString(),
-    ssl: needsSsl ? { rejectUnauthorized: false } : undefined,
+    ssl: needsSsl
+      ? { rejectUnauthorized: false }
+      : undefined,
   };
 }
 
 function createPool(): Pool {
   const rawConnectionString = process.env.DATABASE_URL;
+
   if (!rawConnectionString) {
-    throw new Error("DATABASE_URL environment variable is not configured.");
+    throw new Error(
+      "DATABASE_URL environment variable is not configured."
+    );
   }
 
-  const { connectionString, ssl } = buildPgConnection(rawConnectionString);
+  const { connectionString, ssl } =
+    buildPgConnection(rawConnectionString);
+
   const maxConnections = Math.min(
     Math.max(Number(process.env.PG_POOL_MAX) || 3, 1),
     10
@@ -122,37 +141,58 @@ export function getPool(): Pool {
   if (!global.__ogSubmissionPool) {
     global.__ogSubmissionPool = createPool();
   }
+
   return global.__ogSubmissionPool;
 }
 
 /**
  * Ensures schema tables exist once per server instance.
- * Checks table existence first to avoid DDL locks on every cold start.
+ * Checks table existence first to avoid unnecessary DDL.
  */
 export async function ensureSchema(): Promise<void> {
   if (!global.__ogSchemaReadyPromise) {
     global.__ogSchemaReadyPromise = (async () => {
       const pool = getPool();
+
       const check = await pool.query(
         `SELECT to_regclass('public.submission_logs') AS tbl`
       );
+
       if (!check.rows[0]?.tbl) {
         await pool.query(SCHEMA_SQL);
       }
-      await pool.query(
-        `ALTER TABLE projects ADD COLUMN IF NOT EXISTS timezone TEXT NOT NULL DEFAULT 'Asia/Dhaka';
-         ALTER TABLE sprints ADD COLUMN IF NOT EXISTS allowed_sources TEXT NOT NULL DEFAULT 'r2,youtube,drive';
-         ALTER TABLE sprints ADD COLUMN IF NOT EXISTS lock_after_deadline BOOLEAN NOT NULL DEFAULT FALSE;
-         ALTER TABLE submissions ADD COLUMN IF NOT EXISTS source_type TEXT NOT NULL DEFAULT 'r2';
-         ALTER TABLE submissions ADD COLUMN IF NOT EXISTS external_url TEXT NOT NULL DEFAULT '';
-         ALTER TABLE submissions ADD COLUMN IF NOT EXISTS external_id TEXT NOT NULL DEFAULT '';
-         ALTER TABLE submission_logs DROP CONSTRAINT IF EXISTS submission_logs_action_check;
-         ALTER TABLE submission_logs ADD CONSTRAINT submission_logs_action_check CHECK (action IN ('uploaded', 'replaced', 'deleted'));`
-      );
+
+      await pool.query(`
+        ALTER TABLE projects
+          ADD COLUMN IF NOT EXISTS timezone TEXT NOT NULL DEFAULT 'Asia/Dhaka';
+
+        ALTER TABLE sprints
+          ADD COLUMN IF NOT EXISTS allowed_sources TEXT NOT NULL DEFAULT 'r2,youtube,drive';
+
+        ALTER TABLE sprints
+          ADD COLUMN IF NOT EXISTS lock_after_deadline BOOLEAN NOT NULL DEFAULT FALSE;
+
+        ALTER TABLE submissions
+          ADD COLUMN IF NOT EXISTS source_type TEXT NOT NULL DEFAULT 'r2';
+
+        ALTER TABLE submissions
+          ADD COLUMN IF NOT EXISTS external_url TEXT NOT NULL DEFAULT '';
+
+        ALTER TABLE submissions
+          ADD COLUMN IF NOT EXISTS external_id TEXT NOT NULL DEFAULT '';
+
+        ALTER TABLE submission_logs
+          DROP CONSTRAINT IF EXISTS submission_logs_action_check;
+
+        ALTER TABLE submission_logs
+          ADD CONSTRAINT submission_logs_action_check
+          CHECK (action IN ('uploaded', 'replaced', 'deleted'));
+      `);
     })().catch((err: unknown) => {
       global.__ogSchemaReadyPromise = undefined;
       throw err;
     });
   }
+
   await global.__ogSchemaReadyPromise;
 }
