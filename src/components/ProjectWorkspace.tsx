@@ -678,7 +678,7 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
             Remember &amp; share this Project Code — every member needs it along with their Member ID ({currentUser.memberCode}) to sign in.
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <span
             className="text-xs font-mono-tabular px-2.5 py-1.5 rounded-md border"
             style={{
@@ -1106,7 +1106,7 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
 
           {/* GMT+6 Submission Timing Transparency Ledger */}
           <section className="hairline-card overflow-hidden">
-            <div className="px-6 py-4" style={{ borderBottom: "1px solid var(--border)" }}>
+            <div className="px-4 sm:px-6 py-4" style={{ borderBottom: "1px solid var(--border)" }}>
               <h2 className="text-base font-semibold text-[#0F172A]">
                 Submission timing transparency ({activeSprint.title})
               </h2>
@@ -1115,7 +1115,87 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
               </p>
             </div>
 
-            <div className="overflow-x-auto">
+            {/* Mobile stacked cards */}
+            <div className="md:hidden divide-y" style={{ borderColor: "var(--border)" }}>
+              {activeSprint.transparencyLedger.map((row) => {
+                const badgeStyle =
+                  row.timingStatus.state === "on_time" ||
+                  row.timingStatus.state === "submitted"
+                    ? {
+                        color: "var(--ok)",
+                        background: "var(--ok-bg)",
+                        borderColor: "#bbf7d0",
+                      }
+                    : row.timingStatus.state === "late"
+                    ? {
+                        color: "var(--warn)",
+                        background: "var(--warn-bg)",
+                        borderColor: "#fecaca",
+                      }
+                    : {
+                        color: "var(--muted)",
+                        background: "var(--bg)",
+                        borderColor: "var(--border)",
+                      };
+
+                return (
+                  <div key={row.memberId} className="p-4 space-y-2 text-sm">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span
+                            className="text-xs font-mono-tabular font-semibold px-1.5 py-0.5 rounded border"
+                            style={{
+                              borderColor: "var(--border)",
+                              background: "var(--bg)",
+                              color: "var(--muted)",
+                            }}
+                          >
+                            {row.presentationOrder ? `#${row.presentationOrder}` : "—"}
+                          </span>
+                          <span className="font-semibold text-[#0F172A] truncate">
+                            {row.displayName}
+                          </span>
+                        </div>
+                        <div
+                          className="text-xs font-mono-tabular mt-0.5"
+                          style={{ color: "var(--muted)" }}
+                        >
+                          {row.memberCode} · {row.role === "manager" ? "Manager" : "Member"}
+                        </div>
+                      </div>
+
+                      <span
+                        className="inline-block text-xs font-medium px-2.5 py-0.5 rounded-full border whitespace-nowrap shrink-0"
+                        style={badgeStyle}
+                      >
+                        {row.timingStatus.label}
+                      </span>
+                    </div>
+
+                    <div
+                      className="text-xs space-y-1 pt-1"
+                      style={{ color: "var(--muted)" }}
+                    >
+                      <div className="font-mono-tabular">
+                        Submitted: <span className="text-[#0F172A]">{row.submittedAtGmt6}</span>
+                      </div>
+                      <div className="truncate">
+                        Video:{" "}
+                        <span className="text-[#0F172A]">
+                          {row.fileName
+                            ? `${row.fileName} (${formatDuration(row.durationSeconds)})`
+                            : "—"}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Desktop table */}
+            <div className="hidden md:block overflow-x-auto">
               <table className="w-full text-left border-collapse text-sm">
                 <thead>
                   <tr
@@ -1157,7 +1237,7 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
 
                     return (
                       <tr key={row.memberId}>
-                        <td className="py-3 px-4 font-mono-tabular text-xs">
+                        <td className="py-3 px-4 font-mono-tabular text-xs whitespace-nowrap">
                           {row.presentationOrder ? `#${row.presentationOrder}` : "—"}
                         </td>
                         <td className="py-3 px-4">
@@ -1169,15 +1249,15 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
                             {row.memberCode} · {row.role === "manager" ? "Manager" : "Member"}
                           </div>
                         </td>
-                        <td className="py-3 px-4">
+                        <td className="py-3 px-4 whitespace-nowrap">
                           <span
-                            className="inline-block text-xs font-medium px-2 py-0.5 rounded-full border"
+                            className="inline-block text-xs font-medium px-2.5 py-0.5 rounded-full border whitespace-nowrap"
                             style={badgeStyle}
                           >
                             {row.timingStatus.label}
                           </span>
                         </td>
-                        <td className="py-3 px-4 font-mono-tabular text-xs">
+                        <td className="py-3 px-4 font-mono-tabular text-xs whitespace-nowrap">
                           {row.submittedAtGmt6}
                         </td>
                         <td className="py-3 px-4 text-xs" style={{ color: "var(--muted)" }}>
@@ -1273,7 +1353,7 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
               const isEditingPass = editingPassMemberId === m.id;
               return (
                 <li key={m.id} className="py-2.5 space-y-2.5">
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
                       <span className="font-medium text-[#0F172A]">{m.displayName}</span>{" "}
                       <span
@@ -1382,10 +1462,13 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
           ) : (
             <ul className="divide-y text-xs space-y-1" style={{ borderColor: "var(--border)" }}>
               {workspace.logs.slice(0, 12).map((log) => (
-                <li key={log.id} className="py-2 flex items-center justify-between gap-2">
-                  <div>
+                <li
+                  key={log.id}
+                  className="py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-1 sm:gap-2"
+                >
+                  <div className="break-words">
                     <span className="font-medium text-[#0F172A]">{log.displayName}</span>{" "}
-                    {log.action} <span className="font-mono-tabular">{log.fileName}</span> in{" "}
+                    {log.action} <span className="font-mono-tabular break-all">{log.fileName}</span> in{" "}
                     <span className="font-medium">{log.sprintTitle}</span>
                   </div>
                   <div className="font-mono-tabular shrink-0" style={{ color: "var(--muted)" }}>

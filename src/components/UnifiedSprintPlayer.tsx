@@ -328,12 +328,12 @@ export default function UnifiedSprintPlayer({
 
                 {/* Presenter Overlay Pill */}
                 {activeClip && (
-                  <div className="absolute top-3 left-3 px-3 py-1.5 rounded-md bg-black/75 text-white text-xs backdrop-blur-sm flex items-center gap-2">
-                    <span className="font-mono-tabular font-semibold text-blue-400">
+                  <div className="absolute top-2.5 left-2.5 max-w-[calc(100%-20px)] truncate px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-md bg-black/75 text-white text-[11px] sm:text-xs backdrop-blur-sm flex items-center gap-1.5 sm:gap-2">
+                    <span className="font-mono-tabular font-semibold text-blue-400 shrink-0">
                       {currentIndex + 1}/{clips.length}
                     </span>
-                    <span className="font-medium">{activeClip.displayName}</span>
-                    <span className="text-slate-300 font-mono-tabular">
+                    <span className="font-medium truncate">{activeClip.displayName}</span>
+                    <span className="hidden sm:inline text-slate-300 font-mono-tabular shrink-0">
                       ({activeClip.memberCode})
                     </span>
                   </div>

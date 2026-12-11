@@ -42,15 +42,15 @@ export default function TopBar({
       style={{ borderBottom: "1px solid var(--border)", background: "var(--surface)" }}
       className="sticky top-0 z-30"
     >
-      <div className="max-w-[1140px] mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-4">
-        <div className="flex items-center gap-5 min-w-0">
+      <div className="max-w-[1140px] mx-auto px-3 sm:px-6 h-14 flex items-center justify-between gap-2 sm:gap-4">
+        <div className="flex items-center gap-3 sm:gap-5 shrink-0">
           <Link
             href="/"
-            className="flex items-center gap-2.5 text-[15px] font-bold tracking-tight text-[#0F172A] no-underline shrink-0"
+            className="flex items-center gap-2 text-[14px] sm:text-[15px] font-bold tracking-tight text-[#0F172A] no-underline shrink-0"
           >
             <svg
-              width="28"
-              height="28"
+              width="26"
+              height="26"
               viewBox="0 0 64 64"
               fill="none"
               aria-hidden="true"
@@ -85,7 +85,7 @@ export default function TopBar({
           </Link>
 
           <span
-            className="hidden sm:inline-block text-xs font-mono-tabular px-2.5 py-1 rounded-md border"
+            className="hidden md:inline-block text-xs font-mono-tabular px-2.5 py-1 rounded-md border"
             style={{
               borderColor: "var(--border)",
               color: "var(--muted)",
@@ -97,34 +97,51 @@ export default function TopBar({
           </span>
         </div>
 
-        <nav className="flex items-center gap-3 text-sm shrink-0">
+        <nav className="flex items-center gap-2 sm:gap-3 text-sm min-w-0">
           {initialSession ? (
             <>
               <Link
                 href={`/project/${initialSession.projectCode}`}
-                className="px-3 py-1.5 rounded-md border text-[13px] font-medium no-underline transition-colors"
+                className="min-w-0 max-w-[125px] sm:max-w-[240px] md:max-w-none truncate px-2.5 sm:px-3 py-1.5 rounded-md border text-xs sm:text-[13px] font-medium no-underline transition-colors"
                 style={{
                   borderColor: "var(--border)",
                   color: "var(--ink)",
                   background: "var(--bg)",
                 }}
+                title={`${initialSession.displayName} (${initialSession.role === "manager" ? "Manager" : "Member"})`}
               >
-                {initialSession.displayName} ({initialSession.role === "manager" ? "Manager" : "Member"})
+                {initialSession.displayName}
+                <span className="hidden sm:inline">
+                  {" "}({initialSession.role === "manager" ? "Manager" : "Member"})
+                </span>
               </Link>
               <button
                 type="button"
                 onClick={handleSignOut}
-                className="btn-secondary text-[13px] py-1.5 px-3"
+                className="btn-secondary text-xs sm:text-[13px] py-1.5 px-2.5 sm:px-3 shrink-0"
               >
                 Sign out
               </button>
             </>
           ) : (
-            <Link href="/" className="btn-secondary text-[13px] py-1.5 px-3 no-underline">
-              Sign in / New project
+            <Link
+              href="/"
+              className="btn-secondary text-xs sm:text-[13px] py-1.5 px-2.5 sm:px-3 no-underline shrink-0"
+            >
+              Sign in / New
             </Link>
           )}
         </nav>
+      </div>
+      <div
+        className="md:hidden px-3 py-1 text-[11px] font-mono-tabular text-center border-t"
+        style={{
+          borderColor: "var(--border)",
+          color: "var(--muted)",
+          background: "var(--bg)",
+        }}
+      >
+        {clock || "Loading clock..."}
       </div>
     </header>
   );
