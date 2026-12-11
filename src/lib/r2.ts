@@ -131,8 +131,11 @@ export async function abortMultipartUpload(params: {
   );
 }
 
-export async function getPlayableVideoUrl(key: string): Promise<string> {
-  const publicBase = process.env.R2_PUBLIC_URL?.replace(/\/+$/, "");
+export async function getPlayableVideoUrl(
+  key: string,
+  allowPublicUrl = true
+): Promise<string> {
+  const publicBase = allowPublicUrl ? process.env.R2_PUBLIC_URL?.replace(/\/+$/, "") : "";
   if (publicBase) {
     return `${publicBase}/${key}`;
   }

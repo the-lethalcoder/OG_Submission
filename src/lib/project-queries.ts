@@ -1,6 +1,7 @@
 import { cachedQuery, invalidateCacheTags } from "./cache";
 import { ensureSchema, getPool } from "./db";
 import { MAX_OVERALL_STORAGE_BYTES } from "./quota";
+import { getPlayableVideoUrl } from "./r2";
 import {
   DEFAULT_TIMEZONE,
   formatInTimeZone,
@@ -363,38 +364,42 @@ async function getCachedWatchPayload(watchId: string) {
       const rawSubs = (sp.submissions || []) as RawSubmissionRow[];
 
       const r2KeyMap: Record<string, string> = {};
-      const clips: SubmissionItem[] = rawSubs.map((sub) => {
-        const subIso = new Date(sub.submitted_at).toISOString();
-        const sourceType = sub.source_type || "r2";
-        if (sourceType === "r2" && sub.r2_key) {
-          r2KeyMap[sub.id] = sub.r2_key;
-        }
-        return {
-          id: sub.id,
-          sprintId: sub.sprint_id,
-          memberId: sub.member_id,
-          memberCode: sub.member_code,
-          displayName: sub.display_name,
-          role: sub.role,
-          sourceType,
-          externalUrl: sub.external_url || "",
-          externalId: sub.external_id || "",
-          fileName: sub.file_name,
-          contentType: sub.content_type,
-          fileSizeBytes: Number(sub.file_size_bytes),
-          durationSeconds:
-            sub.duration_seconds !== null ? Number(sub.duration_seconds) : null,
-          presentationOrder: Number(sub.presentation_order),
-          note: sub.note || "",
-          submittedAt: subIso,
-          submittedAtGmt6: formatInTimeZone(subIso, projectTz),
-          timingStatus: getTimingStatus(subIso, deadlineIso),
-          videoUrl:
-            sourceType === "r2"
-              ? `/api/watch/${sp.watch_id}/stream/${sub.id}`
-              : sub.external_url || "",
-        };
-      });
+      const isPublic = Boolean(sp.is_public);
+      const clips: SubmissionItem[] = await Promise.all(
+        rawSubs.map(async (sub) => {
+          const subIso = new Date(sub.submitted_at).toISOString();
+          const sourceType = sub.source_type || "r2";
+          if (sourceType === "r2" && sub.r2_key) {
+            r2KeyMap[sub.id] = sub.r2_key;
+          }
+          const videoUrl =
+            sourceType === "r2" && sub.r2_key
+              ? await getPlayableVideoUrl(sub.r2_key, isPublic)
+              : sub.external_url || "";
+          return {
+            id: sub.id,
+            sprintId: sub.sprint_id,
+            memberId: sub.member_id,
+            memberCode: sub.member_code,
+            displayName: sub.display_name,
+            role: sub.role,
+            sourceType,
+            externalUrl: sub.external_url || "",
+            externalId: sub.external_id || "",
+            fileName: sub.file_name,
+            contentType: sub.content_type,
+            fileSizeBytes: Number(sub.file_size_bytes),
+            durationSeconds:
+              sub.duration_seconds !== null ? Number(sub.duration_seconds) : null,
+            presentationOrder: Number(sub.presentation_order),
+            note: sub.note || "",
+            submittedAt: subIso,
+            submittedAtGmt6: formatInTimeZone(subIso, projectTz),
+            timingStatus: getTimingStatus(subIso, deadlineIso),
+            videoUrl,
+          };
+        })
+      );
 
       const clipByMember = new Map(clips.map((c) => [c.memberId, c]));
       const transparencyLedger: TransparencyRow[] = rawMembers.map((m) => {
