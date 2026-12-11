@@ -9,13 +9,14 @@ import { deleteR2Object } from "@/lib/r2";
 import { getTimeZoneShortOffset, isValidTimeZone } from "@/lib/time";
 
 export async function GET(
-  _req: Request,
+  req: Request,
   context: { params: Promise<{ code: string }> }
 ) {
   try {
     const { code } = await context.params;
+    const fresh = new URL(req.url).searchParams.get("fresh") === "1";
     const session = await getSession();
-    const workspace = await getProjectWorkspace(code.toLowerCase());
+    const workspace = await getProjectWorkspace(code.toLowerCase(), { fresh });
 
     if (!workspace) {
       return NextResponse.json({ error: "Project not found." }, { status: 404 });

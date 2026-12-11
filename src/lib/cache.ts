@@ -1,4 +1,4 @@
-import { unstable_cache, revalidateTag } from "next/cache";
+import { revalidateTag } from "next/cache";
 
 interface MemoryEntry<T> {
   value: T;
@@ -40,45 +40,43 @@ const DEFAULT_MEMORY_TTL_MS = 30_000;
 const MAX_MEMORY_ENTRIES = 200;
 
 /**
- * Two-tier cache:
- * 1. In-memory TTL + single-flight deduplication (zero DB connections on warm hits or concurrent bursts)
- * 2. Next.js Data Cache (persists across serverless invocations with tag-based instant invalidation)
+ * In-memory TTL cache + single-flight deduplication with instant tag-based invalidation.
+ * Avoids stale Next.js unstable_cache reads immediately after writes.
  */
 export async function cachedQuery<T>(params: {
   key: string;
   tags: string[];
-  revalidateSeconds?: number;
   memoryTtlMs?: number;
+  bypass?: boolean;
   fetcher: () => Promise<T>;
 }): Promise<T> {
   const {
     key,
     tags,
-    revalidateSeconds = 60,
     memoryTtlMs = DEFAULT_MEMORY_TTL_MS,
+    bypass = false,
     fetcher,
   } = params;
 
   const store = getStore();
   const tagIndex = getTagIndex();
-  const now = Date.now();
-  const hit = store.get(key);
-  if (hit && hit.expiresAt > now) {
-    return hit.value as T;
+
+  if (!bypass) {
+    const now = Date.now();
+    const hit = store.get(key);
+    if (hit && hit.expiresAt > now) {
+      return hit.value as T;
+    }
+
+    const inFlight = getInFlight();
+    const pending = inFlight.get(key);
+    if (pending) {
+      return pending as Promise<T>;
+    }
   }
 
   const inFlight = getInFlight();
-  const pending = inFlight.get(key);
-  if (pending) {
-    return pending as Promise<T>;
-  }
-
-  const nextCached = unstable_cache(fetcher, [key], {
-    revalidate: revalidateSeconds,
-    tags,
-  });
-
-  const promise = nextCached()
+  const promise = fetcher()
     .then((result) => {
       if (store.size >= MAX_MEMORY_ENTRIES) {
         const firstKey = store.keys().next().value;
@@ -99,7 +97,9 @@ export async function cachedQuery<T>(params: {
       inFlight.delete(key);
     });
 
-  inFlight.set(key, promise);
+  if (!bypass) {
+    inFlight.set(key, promise);
+  }
   return promise;
 }
 

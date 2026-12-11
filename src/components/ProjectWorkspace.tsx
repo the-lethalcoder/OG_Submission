@@ -209,16 +209,14 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
     window.sessionStorage.setItem(`og_sub_sprint_${workspace.project.code}`, sprintId);
   }
 
-  // Sync with server refreshes
+  // Sync with server refreshes only when initialWorkspace prop actually updates
   useEffect(() => {
     setWorkspace(initialWorkspace);
-    if (
-      !initialWorkspace.sprints.some((s) => s.id === selectedSprintId) &&
-      initialWorkspace.sprints[0]
-    ) {
-      setSelectedSprintId(initialWorkspace.sprints[0].id);
-    }
-  }, [initialWorkspace, selectedSprintId]);
+    setSelectedSprintId((prev) => {
+      if (initialWorkspace.sprints.some((s) => s.id === prev)) return prev;
+      return initialWorkspace.sprints[0]?.id ?? "";
+    });
+  }, [initialWorkspace]);
 
   const activeSprint =
     workspace.sprints.find((s) => s.id === selectedSprintId) ?? workspace.sprints[0];
@@ -252,6 +250,8 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
   const [uploading, setUploading] = useState(false);
   const [deletingSubId, setDeletingSubId] = useState<string | null>(null);
   const [updatingSprintRules, setUpdatingSprintRules] = useState(false);
+  const [deletingSprint, setDeletingSprint] = useState(false);
+  const [sprintErr, setSprintErr] = useState("");
 
   useEffect(() => {
     if (activeSprint && !activeSprint.allowedSources.includes(sourceType)) {
@@ -313,7 +313,9 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
   }, [workspace.project.timezone]);
 
   async function refreshWorkspace() {
-    const res = await fetch(`/api/projects/${workspace.project.code}`, { cache: "no-store" });
+    const res = await fetch(`/api/projects/${workspace.project.code}?fresh=1`, {
+      cache: "no-store",
+    });
     if (res.ok) {
       const data = await res.json();
       setWorkspace(data.workspace);
@@ -492,6 +494,7 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
 
   async function handleAddSprint(e: React.FormEvent) {
     e.preventDefault();
+    setSprintErr("");
     setAddingSprint(true);
     try {
       const res = await fetch(`/api/projects/${workspace.project.code}/sprints`, {
@@ -502,16 +505,55 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
           deadlineGmt6: newSprintDeadline || null,
         }),
       });
-      if (res.ok) {
-        const data = await res.json();
-        setNewSprintTitle("");
-        setNewSprintDeadline("");
-        setShowAddSprint(false);
-        await refreshWorkspace();
-        if (data.sprint?.id) setSelectedSprintId(data.sprint.id);
+      const data = await res.json();
+      if (!res.ok) {
+        setSprintErr(data.error || "Could not create sprint.");
+        return;
       }
+      setNewSprintTitle("");
+      setNewSprintDeadline("");
+      setShowAddSprint(false);
+      await refreshWorkspace();
+      if (data.sprint?.id) {
+        handleSelectSprint(data.sprint.id);
+      }
+    } catch {
+      setSprintErr("Network error while creating sprint.");
     } finally {
       setAddingSprint(false);
+    }
+  }
+
+  async function handleDeleteSprint() {
+    if (!activeSprint || !isManager) return;
+    if (
+      !window.confirm(
+        `Delete "${activeSprint.title}" and all its submissions? This cannot be undone.`
+      )
+    ) {
+      return;
+    }
+    setSprintErr("");
+    setDeletingSprint(true);
+    try {
+      const res = await fetch(
+        `/api/projects/${workspace.project.code}/sprints/${activeSprint.id}`,
+        { method: "DELETE" }
+      );
+      const data = await res.json();
+      if (!res.ok) {
+        setSprintErr(data.error || "Could not delete sprint.");
+        return;
+      }
+      const nextSprint = workspace.sprints.find((s) => s.id !== activeSprint.id);
+      if (nextSprint) {
+        handleSelectSprint(nextSprint.id);
+      }
+      await refreshWorkspace();
+    } catch {
+      setSprintErr("Network error while deleting sprint.");
+    } finally {
+      setDeletingSprint(false);
     }
   }
 
@@ -830,13 +872,21 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
           {isManager && (
             <button
               type="button"
-              onClick={() => setShowAddSprint((v) => !v)}
+              onClick={() => {
+                setSprintErr("");
+                setShowAddSprint((v) => !v);
+              }}
               className="btn-secondary text-sm py-1.5 px-3"
             >
               + Add sprint
             </button>
           )}
         </div>
+        {sprintErr && (
+          <p className="text-xs font-medium" style={{ color: "var(--warn)" }}>
+            {sprintErr}
+          </p>
+        )}
       </section>
 
       {showAddSprint && isManager && (
@@ -942,6 +992,17 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
                       : activeSprint.isPublic
                       ? "Make private"
                       : "Make public"}
+                  </button>
+                )}
+                {isManager && workspace.sprints.length > 1 && (
+                  <button
+                    type="button"
+                    disabled={deletingSprint}
+                    onClick={handleDeleteSprint}
+                    className="btn-secondary text-xs py-1.5 px-3"
+                    style={{ color: "var(--warn)", borderColor: "#fecaca" }}
+                  >
+                    {deletingSprint ? "Deleting..." : "Delete sprint"}
                   </button>
                 )}
               </div>

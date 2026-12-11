@@ -3,6 +3,7 @@ import { getSession } from "@/lib/auth";
 import { ensureSchema, getPool } from "@/lib/db";
 import { DEFAULT_TIMEZONE, zonedLocalToIso } from "@/lib/time";
 import { invalidateProjectAndWatchCache } from "@/lib/project-queries";
+import { deleteR2Object } from "@/lib/r2";
 import { parseAllowedSources } from "@/lib/video-links";
 
 export async function PATCH(
@@ -70,6 +71,74 @@ export async function PATCH(
     return NextResponse.json({ sprint: updated.rows[0] });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Failed to update sprint.";
+    return NextResponse.json({ error: message }, { status: 500 });
+  }
+}
+
+export async function DELETE(
+  _req: Request,
+  context: { params: Promise<{ code: string; sprintId: string }> }
+) {
+  try {
+    const { code, sprintId } = await context.params;
+    const session = await getSession();
+    if (!session || session.projectCode.toLowerCase() !== code.toLowerCase()) {
+      return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
+    }
+    if (session.role !== "manager") {
+      return NextResponse.json(
+        { error: "Only the project manager can delete sprints." },
+        { status: 403 }
+      );
+    }
+
+    await ensureSchema();
+    const pool = getPool();
+
+    const countRes = await pool.query(
+      `SELECT COUNT(*)::int AS cnt FROM sprints WHERE project_id = $1`,
+      [session.projectId]
+    );
+    if (Number(countRes.rows[0]?.cnt) <= 1) {
+      return NextResponse.json(
+        { error: "Cannot delete the only sprint in a project." },
+        { status: 400 }
+      );
+    }
+
+    const spRes = await pool.query(
+      `SELECT id, watch_id FROM sprints WHERE id = $1 AND project_id = $2`,
+      [sprintId, session.projectId]
+    );
+    if (spRes.rowCount === 0) {
+      return NextResponse.json({ error: "Sprint not found." }, { status: 404 });
+    }
+    const watchId = spRes.rows[0].watch_id as string;
+
+    const r2Res = await pool.query(
+      `SELECT r2_key FROM submissions WHERE sprint_id = $1 AND source_type = 'r2' AND r2_key <> ''`,
+      [sprintId]
+    );
+    const r2Keys = r2Res.rows.map((r) => r.r2_key as string);
+
+    await pool.query(`DELETE FROM sprints WHERE id = $1 AND project_id = $2`, [
+      sprintId,
+      session.projectId,
+    ]);
+
+    if (r2Keys.length > 0) {
+      Promise.allSettled(r2Keys.map((key) => deleteR2Object(key))).catch(() => {});
+    }
+
+    invalidateProjectAndWatchCache({
+      projectCode: session.projectCode,
+      watchId,
+      projectsList: true,
+    });
+
+    return NextResponse.json({ ok: true });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Failed to delete sprint.";
     return NextResponse.json({ error: message }, { status: 500 });
   }
 }

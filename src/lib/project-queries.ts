@@ -135,13 +135,16 @@ interface RawLogRow {
 /**
  * Fetches full project workspace in a single SQL round-trip, backed by the two-tier cache.
  */
-export async function getProjectWorkspace(projectCode: string) {
+export async function getProjectWorkspace(
+  projectCode: string,
+  options?: { fresh?: boolean }
+) {
   const code = projectCode.toLowerCase();
   return cachedQuery({
     key: `workspace:${code}`,
     tags: [`project:${code}`],
-    revalidateSeconds: 60,
     memoryTtlMs: 30_000,
+    bypass: Boolean(options?.fresh),
     fetcher: async () => {
       await ensureSchema();
       const pool = getPool();
@@ -318,7 +321,6 @@ async function getCachedWatchPayload(watchId: string) {
   return cachedQuery({
     key: `watch:${watchId}`,
     tags: [`watch:${watchId}`],
-    revalidateSeconds: 60,
     memoryTtlMs: 30_000,
     fetcher: async () => {
       await ensureSchema();
@@ -516,7 +518,6 @@ export async function getPublicProjectList(): Promise<ProjectListItem[]> {
   return cachedQuery({
     key: "projects:list",
     tags: ["projects:list"],
-    revalidateSeconds: 60,
     memoryTtlMs: 30_000,
     fetcher: async () => {
       await ensureSchema();
