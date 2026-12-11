@@ -8,13 +8,17 @@
     "start": "next start",
     "lint": "next lint",
     "typecheck": "tsc --noEmit",
-    "db:init": "node scripts/init-db.mjs"
+    "db:init": "node scripts/init-db.mjs",
+    "postinstall": "prisma skills sync || exit 0"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.750.0",
     "@aws-sdk/s3-request-presigner": "^3.750.0",
+    "@prisma/client": "^7.10.1",
+    "@prisma/extension-accelerate": "^3.0.1",
     "next": "^15.2.0",
     "pg": "^8.13.3",
+    "prisma": "^8.0.0-rc.43",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
   },

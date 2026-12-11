@@ -4,11 +4,24 @@ import { getSession } from "@/lib/auth";
 import TopBar from "@/components/TopBar";
 
 export const metadata: Metadata = {
+  metadataBase: new URL(process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000"),
   title: "OG_Submission — Sprint Video Submissions",
   description:
     "Lightweight sprint video submission portal with timezone-accurate timing transparency and unified sequential playback.",
   icons: {
     icon: "/icon.svg",
+  },
+  openGraph: {
+    title: "OG_Submission — Sprint Video Submissions",
+    description:
+      "Upload sprint videos, track submission timing transparency, and watch all clips sequentially in one link.",
+    type: "website",
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "OG_Submission — Sprint Video Submissions",
+    description:
+      "Upload sprint videos, track submission timing transparency, and watch all clips sequentially in one link.",
   },
 };
 
