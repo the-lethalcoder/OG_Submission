@@ -450,21 +450,41 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
     }
   }
 
+  function applyOptimisticSprintPatch(
+    sprintId: string,
+    patch: Partial<SprintWorkspaceData>
+  ) {
+    setWorkspace((prev) => ({
+      ...prev,
+      sprints: prev.sprints.map((s) => (s.id === sprintId ? { ...s, ...patch } : s)),
+    }));
+  }
+
   async function toggleVisibility() {
     if (!activeSprint || !isManager) return;
+    const sprintId = activeSprint.id;
+    const prevPublic = activeSprint.isPublic;
+    const nextPublic = !prevPublic;
+    setSprintErr("");
     setTogglingVis(true);
+    applyOptimisticSprintPatch(sprintId, { isPublic: nextPublic });
     try {
       const res = await fetch(
-        `/api/projects/${workspace.project.code}/sprints/${activeSprint.id}`,
+        `/api/projects/${workspace.project.code}/sprints/${sprintId}`,
         {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ isPublic: !activeSprint.isPublic }),
+          body: JSON.stringify({ isPublic: nextPublic }),
         }
       );
-      if (res.ok) {
-        await refreshWorkspace();
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        applyOptimisticSprintPatch(sprintId, { isPublic: prevPublic });
+        setSprintErr(data.error || "Could not update sprint visibility.");
       }
+    } catch {
+      applyOptimisticSprintPatch(sprintId, { isPublic: prevPublic });
+      setSprintErr("Network error updating sprint visibility.");
     } finally {
       setTogglingVis(false);
     }
@@ -473,6 +493,7 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
   async function handleSaveDeadline(e: React.FormEvent) {
     e.preventDefault();
     if (!activeSprint || !isManager) return;
+    setSprintErr("");
     setSavingDeadline(true);
     try {
       const res = await fetch(
@@ -483,10 +504,15 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
           body: JSON.stringify({ deadlineGmt6: deadlineInput || null }),
         }
       );
-      if (res.ok) {
-        setEditingDeadline(false);
-        await refreshWorkspace();
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        setSprintErr(data.error || "Could not update deadline.");
+        return;
       }
+      setEditingDeadline(false);
+      await refreshWorkspace();
+    } catch {
+      setSprintErr("Network error updating deadline.");
     } finally {
       setSavingDeadline(false);
     }
@@ -635,23 +661,34 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
 
   async function handleToggleSource(target: SubmissionSourceType) {
     if (!activeSprint || !isManager) return;
-    const exists = activeSprint.allowedSources.includes(target);
+    const sprintId = activeSprint.id;
+    const prevSources = activeSprint.allowedSources;
+    const exists = prevSources.includes(target);
     const next = exists
-      ? activeSprint.allowedSources.filter((s) => s !== target)
-      : [...activeSprint.allowedSources, target];
-    if (next.length === 0) return; // Require at least one source enabled
+      ? prevSources.filter((s) => s !== target)
+      : [...prevSources, target];
+    if (next.length === 0) return;
 
+    setSprintErr("");
     setUpdatingSprintRules(true);
+    applyOptimisticSprintPatch(sprintId, { allowedSources: next });
     try {
       const res = await fetch(
-        `/api/projects/${workspace.project.code}/sprints/${activeSprint.id}`,
+        `/api/projects/${workspace.project.code}/sprints/${sprintId}`,
         {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ allowedSources: next }),
         }
       );
-      if (res.ok) await refreshWorkspace();
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        applyOptimisticSprintPatch(sprintId, { allowedSources: prevSources });
+        setSprintErr(data.error || "Could not update allowed sources.");
+      }
+    } catch {
+      applyOptimisticSprintPatch(sprintId, { allowedSources: prevSources });
+      setSprintErr("Network error updating allowed sources.");
     } finally {
       setUpdatingSprintRules(false);
     }
@@ -659,17 +696,29 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
 
   async function handleToggleLockAfterDeadline() {
     if (!activeSprint || !isManager) return;
+    const sprintId = activeSprint.id;
+    const prevLock = activeSprint.lockAfterDeadline;
+    const nextLock = !prevLock;
+    setSprintErr("");
     setUpdatingSprintRules(true);
+    applyOptimisticSprintPatch(sprintId, { lockAfterDeadline: nextLock });
     try {
       const res = await fetch(
-        `/api/projects/${workspace.project.code}/sprints/${activeSprint.id}`,
+        `/api/projects/${workspace.project.code}/sprints/${sprintId}`,
         {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ lockAfterDeadline: !activeSprint.lockAfterDeadline }),
+          body: JSON.stringify({ lockAfterDeadline: nextLock }),
         }
       );
-      if (res.ok) await refreshWorkspace();
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        applyOptimisticSprintPatch(sprintId, { lockAfterDeadline: prevLock });
+        setSprintErr(data.error || "Could not update deadline lock.");
+      }
+    } catch {
+      applyOptimisticSprintPatch(sprintId, { lockAfterDeadline: prevLock });
+      setSprintErr("Network error updating deadline lock.");
     } finally {
       setUpdatingSprintRules(false);
     }
