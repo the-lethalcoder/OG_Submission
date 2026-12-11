@@ -256,6 +256,14 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
   const [memberErr, setMemberErr] = useState("");
   const [addingMember, setAddingMember] = useState(false);
 
+  // Change member password state
+  const [editingPassMemberId, setEditingPassMemberId] = useState<string | null>(null);
+  const [currentPassInput, setCurrentPassInput] = useState("");
+  const [newPassInput, setNewPassInput] = useState("");
+  const [passErr, setPassErr] = useState("");
+  const [passSuccessMemberId, setPassSuccessMemberId] = useState<string | null>(null);
+  const [savingPass, setSavingPass] = useState(false);
+
   // Delete project state (PM)
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deletingProject, setDeletingProject] = useState(false);
@@ -469,6 +477,39 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
       await refreshWorkspace();
     } finally {
       setAddingMember(false);
+    }
+  }
+
+  async function handleChangeMemberPassword(e: React.FormEvent, memberId: string) {
+    e.preventDefault();
+    setPassErr("");
+    setSavingPass(true);
+    try {
+      const res = await fetch(
+        `/api/projects/${workspace.project.code}/members/${memberId}`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            currentPassword: isManager ? undefined : currentPassInput,
+            newPassword: newPassInput,
+          }),
+        }
+      );
+      const data = await res.json();
+      if (!res.ok) {
+        setPassErr(data.error || "Could not update password.");
+        return;
+      }
+      setEditingPassMemberId(null);
+      setCurrentPassInput("");
+      setNewPassInput("");
+      setPassSuccessMemberId(memberId);
+      setTimeout(() => setPassSuccessMemberId(null), 2500);
+    } catch {
+      setPassErr("Network error while updating password.");
+    } finally {
+      setSavingPass(false);
     }
   }
 
@@ -1147,19 +1188,106 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
           )}
 
           <ul className="divide-y text-sm" style={{ borderColor: "var(--border)" }}>
-            {workspace.members.map((m) => (
-              <li key={m.id} className="py-2.5 flex items-center justify-between">
-                <div>
-                  <span className="font-medium text-[#0F172A]">{m.displayName}</span>{" "}
-                  <span className="text-xs font-mono-tabular" style={{ color: "var(--muted)" }}>
-                    ({m.memberCode})
-                  </span>
-                </div>
-                <span className="text-xs" style={{ color: "var(--muted)" }}>
-                  {m.role === "manager" ? "Project Manager" : "Member"}
-                </span>
-              </li>
-            ))}
+            {workspace.members.map((m) => {
+              const canChangePassword = isManager || m.id === currentUser.memberId;
+              const isEditingPass = editingPassMemberId === m.id;
+              return (
+                <li key={m.id} className="py-2.5 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <span className="font-medium text-[#0F172A]">{m.displayName}</span>{" "}
+                      <span
+                        className="text-xs font-mono-tabular"
+                        style={{ color: "var(--muted)" }}
+                      >
+                        ({m.memberCode})
+                      </span>
+                      {passSuccessMemberId === m.id && (
+                        <span
+                          className="ml-2 text-xs font-medium"
+                          style={{ color: "var(--ok)" }}
+                        >
+                          Password updated
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className="text-xs" style={{ color: "var(--muted)" }}>
+                        {m.role === "manager" ? "Project Manager" : "Member"}
+                      </span>
+                      {canChangePassword && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (isEditingPass) {
+                              setEditingPassMemberId(null);
+                            } else {
+                              setEditingPassMemberId(m.id);
+                              setCurrentPassInput("");
+                              setNewPassInput("");
+                              setPassErr("");
+                            }
+                          }}
+                          className="btn-secondary text-xs py-1 px-2.5"
+                        >
+                          {isEditingPass ? "Close" : "Change password"}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {isEditingPass && (
+                    <form
+                      onSubmit={(e) => handleChangeMemberPassword(e, m.id)}
+                      className="p-3 rounded-lg border space-y-2.5"
+                      style={{ borderColor: "var(--border)", background: "var(--bg)" }}
+                    >
+                      {passErr && (
+                        <div className="text-xs" style={{ color: "var(--warn)" }}>
+                          {passErr}
+                        </div>
+                      )}
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        {!isManager && (
+                          <input
+                            type="password"
+                            className="field-input text-xs"
+                            value={currentPassInput}
+                            onChange={(e) => setCurrentPassInput(e.target.value)}
+                            placeholder="Current password"
+                            required
+                          />
+                        )}
+                        <input
+                          type="password"
+                          className="field-input text-xs"
+                          value={newPassInput}
+                          onChange={(e) => setNewPassInput(e.target.value)}
+                          placeholder={`New password for ${m.displayName}`}
+                          required
+                        />
+                      </div>
+                      <div className="flex gap-2">
+                        <button
+                          type="submit"
+                          disabled={savingPass}
+                          className="btn-primary text-xs py-1.5 px-3"
+                        >
+                          {savingPass ? "Saving..." : "Save password"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setEditingPassMemberId(null)}
+                          className="btn-secondary text-xs py-1.5 px-3"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </form>
+                  )}
+                </li>
+              );
+            })}
           </ul>
         </div>
 
