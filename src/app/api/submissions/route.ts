@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
 import { ensureSchema, getPool } from "@/lib/db";
-import { deleteR2Object } from "@/lib/r2";
-import { DEFAULT_TIMEZONE, formatInTimeZone } from "@/lib/time";
+import { deleteR2Object, getR2ObjectSize } from "@/lib/r2";
+import { MAX_OVERALL_STORAGE_BYTES } from "@/lib/quota";
+import { DEFAULT_TIMEZONE, formatBytes, formatInTimeZone } from "@/lib/time";
 import { invalidateProjectAndWatchCache } from "@/lib/project-queries";
 
 export async function POST(req: Request) {
@@ -36,6 +37,10 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Invalid R2 key scope." }, { status: 403 });
     }
 
+    // Verify actual object size on R2 so client-supplied size cannot bypass the 5 GB cap
+    const r2Size = await getR2ObjectSize(r2Key).catch(() => null);
+    const actualSizeBytes = r2Size !== null ? r2Size : fileSizeBytes;
+
     await ensureSchema();
     const pool = getPool();
     const client = await pool.connect();
@@ -43,6 +48,24 @@ export async function POST(req: Request) {
     let oldR2Key: string | null = null;
     try {
       await client.query("BEGIN");
+
+      const quotaCheck = await client.query(
+        `SELECT COALESCE(SUM(file_size_bytes), 0)::bigint AS other_bytes
+         FROM submissions
+         WHERE NOT (sprint_id = $1 AND member_id = $2)`,
+        [sprintId, session.memberId]
+      );
+      const otherBytes = Number(quotaCheck.rows[0]?.other_bytes) || 0;
+      if (otherBytes + actualSizeBytes > MAX_OVERALL_STORAGE_BYTES) {
+        await client.query("ROLLBACK");
+        deleteR2Object(r2Key).catch(() => {});
+        return NextResponse.json(
+          {
+            error: `Strict 5 GB overall storage limit exceeded (${formatBytes(otherBytes + actualSizeBytes)} > 5.0 GB). Upload rejected and cleaned up.`,
+          },
+          { status: 413 }
+        );
+      }
 
       const spCheck = await client.query(
         `SELECT sp.id, sp.watch_id, p.timezone
@@ -87,7 +110,7 @@ export async function POST(req: Request) {
             r2Key,
             fileName,
             contentType,
-            fileSizeBytes,
+            actualSizeBytes,
             durationSeconds,
             note,
             existingSub.rows[0].id,
@@ -116,7 +139,7 @@ export async function POST(req: Request) {
             r2Key,
             fileName,
             contentType,
-            fileSizeBytes,
+            actualSizeBytes,
             durationSeconds,
             nextOrder,
             note,

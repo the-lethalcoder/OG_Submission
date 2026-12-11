@@ -33,6 +33,10 @@ interface WorkspaceProps {
     members: MemberSummary[];
     sprints: SprintWorkspaceData[];
     logs: SubmissionLogEntry[];
+    storage: {
+      usedBytes: number;
+      maxBytes: number;
+    };
   };
   currentUser: SessionPayload;
 }
@@ -674,13 +678,26 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
             Remember &amp; share this Project Code — every member needs it along with their Member ID ({currentUser.memberCode}) to sign in.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={copyProjectCode}
-          className="btn-primary text-xs px-3.5 py-2 shrink-0"
-        >
-          {copiedCode ? "Copied Project Code" : "Copy Project Code"}
-        </button>
+        <div className="flex items-center gap-2">
+          <span
+            className="text-xs font-mono-tabular px-2.5 py-1.5 rounded-md border"
+            style={{
+              background: "#ffffff",
+              borderColor: "#93c5fd",
+              color: "#1e3a8a",
+            }}
+            title="Overall R2 storage cap across all projects"
+          >
+            Storage: {formatBytes(workspace.storage.usedBytes)} / {formatBytes(workspace.storage.maxBytes)}
+          </span>
+          <button
+            type="button"
+            onClick={copyProjectCode}
+            className="btn-primary text-xs px-3.5 py-2 shrink-0"
+          >
+            {copiedCode ? "Copied Project Code" : "Copy Project Code"}
+          </button>
+        </div>
       </section>
 
       {/* Sprint Tabs */}

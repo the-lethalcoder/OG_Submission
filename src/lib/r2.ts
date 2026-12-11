@@ -4,6 +4,7 @@ import {
   CreateMultipartUploadCommand,
   DeleteObjectCommand,
   GetObjectCommand,
+  HeadObjectCommand,
   PutObjectCommand,
   S3Client,
   UploadPartCommand,
@@ -155,6 +156,17 @@ export async function getR2ObjectRange(params: {
     Range: `bytes=${params.start}-${params.end}`,
   });
   return getR2Client().send(command);
+}
+
+export async function getR2ObjectSize(key: string): Promise<number | null> {
+  const { bucket } = getR2Config();
+  const res = await getR2Client().send(
+    new HeadObjectCommand({
+      Bucket: bucket,
+      Key: key,
+    })
+  );
+  return typeof res.ContentLength === "number" ? res.ContentLength : null;
 }
 
 export async function deleteR2Object(key: string): Promise<void> {

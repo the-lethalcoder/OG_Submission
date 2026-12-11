@@ -1,5 +1,6 @@
 import { cachedQuery, invalidateCacheTags } from "./cache";
 import { ensureSchema, getPool } from "./db";
+import { MAX_OVERALL_STORAGE_BYTES } from "./quota";
 import {
   DEFAULT_TIMEZONE,
   formatInTimeZone,
@@ -135,6 +136,7 @@ export async function getProjectWorkspace(projectCode: string) {
       const res = await pool.query(
         `SELECT
            p.id, p.code, p.name, p.description, p.timezone, p.created_at,
+           COALESCE((SELECT SUM(file_size_bytes) FROM submissions), 0)::bigint AS total_storage_bytes,
            COALESCE(
              (SELECT json_agg(m ORDER BY CASE WHEN m.role = 'manager' THEN 0 ELSE 1 END, m.created_at ASC)
               FROM (SELECT id, member_code, display_name, role, created_at FROM members WHERE project_id = p.id) m),
@@ -283,6 +285,10 @@ export async function getProjectWorkspace(projectCode: string) {
         members,
         sprints,
         logs,
+        storage: {
+          usedBytes: Number(row.total_storage_bytes) || 0,
+          maxBytes: MAX_OVERALL_STORAGE_BYTES,
+        },
       };
     },
   });
