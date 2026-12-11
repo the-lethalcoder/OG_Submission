@@ -1,0 +1,1203 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import type { SessionPayload } from "@/lib/auth";
+import type {
+  MemberSummary,
+  SprintWorkspaceData,
+  SubmissionItem,
+  SubmissionLogEntry,
+} from "@/lib/project-queries";
+import { formatBytes, formatDuration, isoToGmt6LocalInput } from "@/lib/time";
+
+interface WorkspaceProps {
+  initialWorkspace: {
+    project: {
+      id: string;
+      code: string;
+      name: string;
+      description: string;
+      createdAt: string;
+      createdAtGmt6: string;
+    };
+    members: MemberSummary[];
+    sprints: SprintWorkspaceData[];
+    logs: SubmissionLogEntry[];
+  };
+  currentUser: SessionPayload;
+}
+
+function readVideoDuration(file: File): Promise<number | null> {
+  return new Promise((resolve) => {
+    const video = document.createElement("video");
+    video.preload = "metadata";
+    const url = URL.createObjectURL(file);
+    video.onloadedmetadata = () => {
+      const dur = Number.isFinite(video.duration) ? video.duration : null;
+      URL.revokeObjectURL(url);
+      resolve(dur);
+    };
+    video.onerror = () => {
+      URL.revokeObjectURL(url);
+      resolve(null);
+    };
+    video.src = url;
+  });
+}
+
+function putBlobWithProgress(
+  url: string,
+  body: Blob,
+  contentType: string | null,
+  onLoaded: (loadedBytes: number) => void
+): Promise<string | null> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("PUT", url, true);
+    if (contentType) {
+      xhr.setRequestHeader("Content-Type", contentType);
+    }
+    xhr.upload.onprogress = (evt) => {
+      if (evt.lengthComputable) {
+        onLoaded(evt.loaded);
+      }
+    };
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) {
+        onLoaded(body.size);
+        resolve(xhr.getResponseHeader("ETag"));
+      } else {
+        reject(new Error(`R2 S3 upload failed with status ${xhr.status}. Check R2 bucket CORS.`));
+      }
+    };
+    xhr.onerror = () => {
+      reject(
+        new Error(
+          "Could not upload to R2 S3 API directly. Ensure Cloudflare R2 CORS allows PUT and exposes ETag."
+        )
+      );
+    };
+    xhr.send(body);
+  });
+}
+
+async function uploadMultipartToR2(params: {
+  file: File;
+  r2Key: string;
+  uploadId: string;
+  partSize: number;
+  partUrls: string[];
+  onProgress: (pct: number) => void;
+}): Promise<void> {
+  const { file, r2Key, uploadId, partSize, partUrls, onProgress } = params;
+  const loadedPerPart = new Array<number>(partUrls.length).fill(0);
+  const completedParts = new Array<{ PartNumber: number; ETag: string }>(partUrls.length);
+
+  const reportProgress = () => {
+    const totalLoaded = loadedPerPart.reduce((acc, val) => acc + val, 0);
+    onProgress(Math.min(99, Math.round((totalLoaded / file.size) * 100)));
+  };
+
+  let nextIdx = 0;
+  const concurrency = Math.min(3, partUrls.length);
+
+  async function uploadWorker() {
+    while (true) {
+      const idx = nextIdx;
+      nextIdx += 1;
+      if (idx >= partUrls.length) return;
+
+      const start = idx * partSize;
+      const end = Math.min(file.size, start + partSize);
+      const chunk = file.slice(start, end);
+
+      let etag: string | null = null;
+      let lastErr: unknown = null;
+      for (let attempt = 1; attempt <= 3; attempt += 1) {
+        try {
+          etag = await putBlobWithProgress(partUrls[idx], chunk, null, (loaded) => {
+            loadedPerPart[idx] = loaded;
+            reportProgress();
+          });
+          break;
+        } catch (err) {
+          lastErr = err;
+          loadedPerPart[idx] = 0;
+        }
+      }
+
+      if (!etag) {
+        throw (
+          lastErr instanceof Error
+            ? lastErr
+            : new Error(
+                `Part ${idx + 1} failed or missing ETag header. Ensure R2 CORS ExposeHeaders includes "ETag".`
+              )
+        );
+      }
+
+      completedParts[idx] = {
+        PartNumber: idx + 1,
+        ETag: etag,
+      };
+    }
+  }
+
+  try {
+    await Promise.all(Array.from({ length: concurrency }, () => uploadWorker()));
+
+    const completeRes = await fetch("/api/uploads/multipart", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "complete",
+        r2Key,
+        uploadId,
+        parts: completedParts,
+      }),
+    });
+    const completeData = await completeRes.json();
+    if (!completeRes.ok) {
+      throw new Error(completeData.error || "Failed to finalize multipart upload.");
+    }
+    onProgress(100);
+  } catch (err) {
+    fetch("/api/uploads/multipart", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "abort", r2Key, uploadId }),
+    }).catch(() => {});
+    throw err;
+  }
+}
+
+export default function ProjectWorkspace({ initialWorkspace, currentUser }: WorkspaceProps) {
+  const router = useRouter();
+  const [workspace, setWorkspace] = useState(initialWorkspace);
+  const [selectedSprintId, setSelectedSprintId] = useState(() => {
+    const withSubs = [...initialWorkspace.sprints]
+      .reverse()
+      .find((s) => s.submissions.length > 0);
+    return withSubs?.id ?? initialWorkspace.sprints[0]?.id ?? "";
+  });
+
+  useEffect(() => {
+    const storageKey = `og_sub_sprint_${initialWorkspace.project.code}`;
+    const saved = window.sessionStorage.getItem(storageKey);
+    if (saved && initialWorkspace.sprints.some((s) => s.id === saved)) {
+      setSelectedSprintId(saved);
+    }
+  }, [initialWorkspace.project.code, initialWorkspace.sprints]);
+
+  function handleSelectSprint(sprintId: string) {
+    setSelectedSprintId(sprintId);
+    window.sessionStorage.setItem(`og_sub_sprint_${workspace.project.code}`, sprintId);
+  }
+
+  // Sync with server refreshes
+  useEffect(() => {
+    setWorkspace(initialWorkspace);
+    if (
+      !initialWorkspace.sprints.some((s) => s.id === selectedSprintId) &&
+      initialWorkspace.sprints[0]
+    ) {
+      setSelectedSprintId(initialWorkspace.sprints[0].id);
+    }
+  }, [initialWorkspace, selectedSprintId]);
+
+  const activeSprint =
+    workspace.sprints.find((s) => s.id === selectedSprintId) ?? workspace.sprints[0];
+
+  const isManager = currentUser.role === "manager";
+
+  // Serial ordering state
+  const [orderedSubs, setOrderedSubs] = useState<SubmissionItem[]>([]);
+  const [orderDirty, setOrderDirty] = useState(false);
+  const [savingOrder, setSavingOrder] = useState(false);
+
+  useEffect(() => {
+    if (activeSprint) {
+      setOrderedSubs(activeSprint.submissions);
+      setOrderDirty(false);
+    }
+  }, [activeSprint]);
+
+  // Upload state
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [note, setNote] = useState("");
+  const [uploadPct, setUploadPct] = useState<number | null>(null);
+  const [uploadMsg, setUploadMsg] = useState("");
+  const [uploadErr, setUploadErr] = useState("");
+  const [uploading, setUploading] = useState(false);
+
+  // Share link copy state
+  const [copied, setCopied] = useState(false);
+  const [togglingVis, setTogglingVis] = useState(false);
+
+  // Deadline edit state (PM)
+  const [editingDeadline, setEditingDeadline] = useState(false);
+  const [deadlineInput, setDeadlineInput] = useState("");
+  const [savingDeadline, setSavingDeadline] = useState(false);
+
+  // Add sprint state (PM)
+  const [showAddSprint, setShowAddSprint] = useState(false);
+  const [newSprintTitle, setNewSprintTitle] = useState("");
+  const [newSprintDeadline, setNewSprintDeadline] = useState("");
+  const [addingSprint, setAddingSprint] = useState(false);
+
+  // Add member state (PM)
+  const [showAddMember, setShowAddMember] = useState(false);
+  const [newMemberName, setNewMemberName] = useState("");
+  const [newMemberCode, setNewMemberCode] = useState("");
+  const [newMemberPass, setNewMemberPass] = useState("");
+  const [memberErr, setMemberErr] = useState("");
+  const [addingMember, setAddingMember] = useState(false);
+
+  // Delete project state (PM)
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deletingProject, setDeletingProject] = useState(false);
+  const [deleteErr, setDeleteErr] = useState("");
+
+  async function refreshWorkspace() {
+    const res = await fetch(`/api/projects/${workspace.project.code}`, { cache: "no-store" });
+    if (res.ok) {
+      const data = await res.json();
+      setWorkspace(data.workspace);
+    }
+    router.refresh();
+  }
+
+  async function handleUpload(e: React.FormEvent) {
+    e.preventDefault();
+    if (!activeSprint || !selectedFile) return;
+
+    setUploadErr("");
+    setUploadMsg("");
+    setUploading(true);
+    setUploadPct(0);
+
+    try {
+      const durationSeconds = await readVideoDuration(selectedFile);
+      const contentType = selectedFile.type || "video/mp4";
+
+      const presignRes = await fetch("/api/uploads/presign", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          sprintId: activeSprint.id,
+          fileName: selectedFile.name,
+          contentType,
+          fileSizeBytes: selectedFile.size,
+        }),
+      });
+      const presignData = await presignRes.json();
+      if (!presignRes.ok) {
+        throw new Error(presignData.error || "Could not prepare upload URL.");
+      }
+
+      if (presignData.mode === "multipart") {
+        await uploadMultipartToR2({
+          file: selectedFile,
+          r2Key: presignData.r2Key,
+          uploadId: presignData.uploadId,
+          partSize: presignData.partSize,
+          partUrls: presignData.partUrls,
+          onProgress: setUploadPct,
+        });
+      } else {
+        await putBlobWithProgress(presignData.uploadUrl, selectedFile, contentType, (loaded) => {
+          setUploadPct(Math.round((loaded / selectedFile.size) * 100));
+        });
+      }
+
+      const saveRes = await fetch("/api/submissions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          sprintId: activeSprint.id,
+          r2Key: presignData.r2Key,
+          fileName: selectedFile.name,
+          contentType,
+          fileSizeBytes: selectedFile.size,
+          durationSeconds,
+          note,
+        }),
+      });
+      const saveData = await saveRes.json();
+      if (!saveRes.ok) {
+        throw new Error(saveData.error || "Failed to save submission metadata.");
+      }
+
+      setUploadMsg(
+        `Submitted at ${saveData.submission.submittedAtGmt6} (${saveData.submission.action}).`
+      );
+      setSelectedFile(null);
+      setNote("");
+      setUploadPct(null);
+      await refreshWorkspace();
+    } catch (err) {
+      setUploadErr(err instanceof Error ? err.message : "Upload failed.");
+      setUploadPct(null);
+    } finally {
+      setUploading(false);
+    }
+  }
+
+  function moveSubmission(index: number, delta: -1 | 1) {
+    const target = index + delta;
+    if (target < 0 || target >= orderedSubs.length) return;
+    const copy = [...orderedSubs];
+    const [moved] = copy.splice(index, 1);
+    copy.splice(target, 0, moved);
+    setOrderedSubs(copy);
+    setOrderDirty(true);
+  }
+
+  async function savePresentationOrder() {
+    if (!activeSprint || orderedSubs.length === 0) return;
+    setSavingOrder(true);
+    try {
+      const res = await fetch(`/api/sprints/${activeSprint.id}/order`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          orderedSubmissionIds: orderedSubs.map((s) => s.id),
+        }),
+      });
+      if (res.ok) {
+        setOrderDirty(false);
+        await refreshWorkspace();
+      }
+    } finally {
+      setSavingOrder(false);
+    }
+  }
+
+  async function toggleVisibility() {
+    if (!activeSprint || !isManager) return;
+    setTogglingVis(true);
+    try {
+      const res = await fetch(
+        `/api/projects/${workspace.project.code}/sprints/${activeSprint.id}`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ isPublic: !activeSprint.isPublic }),
+        }
+      );
+      if (res.ok) {
+        await refreshWorkspace();
+      }
+    } finally {
+      setTogglingVis(false);
+    }
+  }
+
+  async function handleSaveDeadline(e: React.FormEvent) {
+    e.preventDefault();
+    if (!activeSprint || !isManager) return;
+    setSavingDeadline(true);
+    try {
+      const res = await fetch(
+        `/api/projects/${workspace.project.code}/sprints/${activeSprint.id}`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ deadlineGmt6: deadlineInput || null }),
+        }
+      );
+      if (res.ok) {
+        setEditingDeadline(false);
+        await refreshWorkspace();
+      }
+    } finally {
+      setSavingDeadline(false);
+    }
+  }
+
+  async function handleAddSprint(e: React.FormEvent) {
+    e.preventDefault();
+    setAddingSprint(true);
+    try {
+      const res = await fetch(`/api/projects/${workspace.project.code}/sprints`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: newSprintTitle,
+          deadlineGmt6: newSprintDeadline || null,
+        }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setNewSprintTitle("");
+        setNewSprintDeadline("");
+        setShowAddSprint(false);
+        await refreshWorkspace();
+        if (data.sprint?.id) setSelectedSprintId(data.sprint.id);
+      }
+    } finally {
+      setAddingSprint(false);
+    }
+  }
+
+  async function handleAddMember(e: React.FormEvent) {
+    e.preventDefault();
+    setMemberErr("");
+    setAddingMember(true);
+    try {
+      const res = await fetch(`/api/projects/${workspace.project.code}/members`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          displayName: newMemberName,
+          memberCode: newMemberCode,
+          password: newMemberPass,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setMemberErr(data.error || "Could not add member.");
+        return;
+      }
+      setNewMemberName("");
+      setNewMemberCode("");
+      setNewMemberPass("");
+      setShowAddMember(false);
+      await refreshWorkspace();
+    } finally {
+      setAddingMember(false);
+    }
+  }
+
+  function copyWatchLink() {
+    if (!activeSprint) return;
+    const url = `${window.location.origin}/watch/${activeSprint.watchId}`;
+    navigator.clipboard.writeText(url);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1800);
+  }
+
+  async function handleDeleteProject() {
+    if (!isManager) return;
+    setDeleteErr("");
+    setDeletingProject(true);
+    try {
+      const res = await fetch(`/api/projects/${workspace.project.code}`, {
+        method: "DELETE",
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setDeleteErr(data.error || "Could not delete project.");
+        return;
+      }
+      router.push("/");
+      router.refresh();
+    } catch {
+      setDeleteErr("Network error while deleting project.");
+    } finally {
+      setDeletingProject(false);
+    }
+  }
+
+  const mySubmission = activeSprint?.submissions.find(
+    (s) => s.memberId === currentUser.memberId
+  );
+
+  return (
+    <div className="max-w-[1140px] mx-auto px-4 sm:px-6 py-8 space-y-8">
+      {/* Project Header */}
+      <section className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+        <div className="space-y-1">
+          <div className="flex items-center gap-2.5 flex-wrap">
+            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#0F172A]">
+              {workspace.project.name}
+            </h1>
+            <span
+              className="text-xs font-mono-tabular px-2.5 py-1 rounded-md border"
+              style={{
+                borderColor: "var(--border)",
+                background: "var(--surface)",
+                color: "var(--muted)",
+              }}
+            >
+              Code: {workspace.project.code}
+            </span>
+          </div>
+          {workspace.project.description && (
+            <p className="text-sm" style={{ color: "var(--muted)" }}>
+              {workspace.project.description}
+            </p>
+          )}
+        </div>
+
+        <div className="text-sm" style={{ color: "var(--muted)" }}>
+          Signed in as <strong className="text-[#0F172A]">{currentUser.displayName}</strong>{" "}
+          <span className="font-mono-tabular">({currentUser.memberCode})</span>
+        </div>
+      </section>
+
+      {/* Sprint Tabs */}
+      <section className="flex items-center justify-between flex-wrap gap-3">
+        <div className="flex items-center gap-2 flex-wrap">
+          {workspace.sprints.map((sp) => {
+            const active = sp.id === activeSprint?.id;
+            return (
+              <button
+                key={sp.id}
+                type="button"
+                onClick={() => handleSelectSprint(sp.id)}
+                className="px-3.5 py-1.5 rounded-lg text-sm font-medium border cursor-pointer transition-colors"
+                style={{
+                  background: active ? "var(--accent)" : "var(--surface)",
+                  color: active ? "#ffffff" : "var(--ink)",
+                  borderColor: active ? "var(--accent)" : "var(--border)",
+                }}
+              >
+                {sp.title} ({sp.submissions.length}/{workspace.members.length})
+              </button>
+            );
+          })}
+          {isManager && (
+            <button
+              type="button"
+              onClick={() => setShowAddSprint((v) => !v)}
+              className="btn-secondary text-sm py-1.5 px-3"
+            >
+              + Add sprint
+            </button>
+          )}
+        </div>
+      </section>
+
+      {showAddSprint && isManager && (
+        <form
+          onSubmit={handleAddSprint}
+          className="hairline-card p-4 grid grid-cols-1 sm:grid-cols-3 gap-3 items-end"
+        >
+          <div>
+            <label className="field-label">Sprint title</label>
+            <input
+              className="field-input"
+              value={newSprintTitle}
+              onChange={(e) => setNewSprintTitle(e.target.value)}
+              placeholder={`Sprint ${workspace.sprints.length + 1}`}
+            />
+          </div>
+          <div>
+            <label className="field-label">Deadline (GMT+6, optional)</label>
+            <input
+              type="datetime-local"
+              className="field-input font-mono-tabular"
+              value={newSprintDeadline}
+              onChange={(e) => setNewSprintDeadline(e.target.value)}
+            />
+          </div>
+          <div className="flex gap-2">
+            <button type="submit" disabled={addingSprint} className="btn-primary">
+              {addingSprint ? "Adding..." : "Create sprint"}
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowAddSprint(false)}
+              className="btn-secondary"
+            >
+              Cancel
+            </button>
+          </div>
+        </form>
+      )}
+
+      {activeSprint && (
+        <>
+          {/* Watch Link + Privacy + Deadline Bar */}
+          <section className="hairline-card p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            <div className="space-y-1.5">
+              <div className="flex items-center gap-2.5 flex-wrap">
+                <span className="text-sm font-semibold text-[#0F172A]">
+                  Presentation watch link
+                </span>
+                <span
+                  className="text-xs font-medium px-2 py-0.5 rounded-full border"
+                  style={
+                    activeSprint.isPublic
+                      ? {
+                          color: "var(--ok)",
+                          background: "var(--ok-bg)",
+                          borderColor: "#bbf7d0",
+                        }
+                      : {
+                          color: "var(--warn)",
+                          background: "var(--warn-bg)",
+                          borderColor: "#fecaca",
+                        }
+                  }
+                >
+                  {activeSprint.isPublic ? "Public link" : "Private (members only)"}
+                </span>
+              </div>
+
+              <div className="flex items-center gap-2 flex-wrap">
+                <code
+                  className="text-xs sm:text-sm font-mono-tabular px-2.5 py-1 rounded border"
+                  style={{
+                    borderColor: "var(--border)",
+                    background: "var(--bg)",
+                    color: "var(--ink)",
+                  }}
+                >
+                  /watch/{activeSprint.watchId}
+                </code>
+                <button
+                  type="button"
+                  onClick={copyWatchLink}
+                  className="btn-secondary text-xs py-1 px-2.5"
+                >
+                  {copied ? "Copied" : "Copy URL"}
+                </button>
+                <Link
+                  href={`/watch/${activeSprint.watchId}`}
+                  className="btn-primary text-xs py-1.5 px-3 no-underline"
+                >
+                  Open player
+                </Link>
+                {isManager && (
+                  <button
+                    type="button"
+                    disabled={togglingVis}
+                    onClick={toggleVisibility}
+                    className="btn-secondary text-xs py-1 px-2.5"
+                  >
+                    {togglingVis
+                      ? "Updating..."
+                      : activeSprint.isPublic
+                      ? "Make private"
+                      : "Make public"}
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="text-sm space-y-1">
+              <div style={{ color: "var(--muted)" }}>
+                Deadline (GMT+6):{" "}
+                <span className="font-mono-tabular text-[#0F172A]">
+                  {activeSprint.deadlineAtGmt6}
+                </span>
+              </div>
+              {isManager && !editingDeadline && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDeadlineInput(isoToGmt6LocalInput(activeSprint.deadlineAt));
+                    setEditingDeadline(true);
+                  }}
+                  className="text-xs font-medium cursor-pointer bg-transparent border-0 p-0"
+                  style={{ color: "var(--accent)" }}
+                >
+                  Edit GMT+6 deadline
+                </button>
+              )}
+              {isManager && editingDeadline && (
+                <form onSubmit={handleSaveDeadline} className="flex items-center gap-2 pt-1">
+                  <input
+                    type="datetime-local"
+                    className="field-input text-xs py-1 px-2 font-mono-tabular"
+                    value={deadlineInput}
+                    onChange={(e) => setDeadlineInput(e.target.value)}
+                  />
+                  <button
+                    type="submit"
+                    disabled={savingDeadline}
+                    className="btn-primary text-xs py-1 px-2.5"
+                  >
+                    Save
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEditingDeadline(false)}
+                    className="btn-secondary text-xs py-1 px-2"
+                  >
+                    Cancel
+                  </button>
+                </form>
+              )}
+            </div>
+          </section>
+
+          {/* Upload + Serial Ordering Grid */}
+          <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+            {/* Member Video Upload */}
+            <form onSubmit={handleUpload} className="lg:col-span-6 hairline-card p-6 space-y-4">
+              <div>
+                <h2 className="text-base font-semibold text-[#0F172A]">
+                  Submit your video for {activeSprint.title}
+                </h2>
+                <p className="text-sm mt-1" style={{ color: "var(--muted)" }}>
+                  Your upload timestamp is locked on the server and displayed in GMT+6.
+                </p>
+              </div>
+
+              {mySubmission && (
+                <div
+                  className="text-xs p-3 rounded-md border space-y-1"
+                  style={{
+                    borderColor: "#bbf7d0",
+                    background: "var(--ok-bg)",
+                    color: "var(--ok)",
+                  }}
+                >
+                  <div className="font-semibold">
+                    Current submission: {mySubmission.fileName} (
+                    {formatDuration(mySubmission.durationSeconds)})
+                  </div>
+                  <div className="font-mono-tabular">
+                    Submitted at {mySubmission.submittedAtGmt6}
+                  </div>
+                </div>
+              )}
+
+              {uploadErr && (
+                <div
+                  className="text-sm px-3 py-2 rounded-md border"
+                  style={{
+                    color: "var(--warn)",
+                    background: "var(--warn-bg)",
+                    borderColor: "#fecaca",
+                  }}
+                >
+                  {uploadErr}
+                </div>
+              )}
+
+              {uploadMsg && (
+                <div
+                  className="text-sm px-3 py-2 rounded-md border"
+                  style={{
+                    color: "var(--ok)",
+                    background: "var(--ok-bg)",
+                    borderColor: "#bbf7d0",
+                  }}
+                >
+                  {uploadMsg}
+                </div>
+              )}
+
+              <div>
+                <label className="field-label" htmlFor="video-file-input">
+                  Select sprint video (MP4, WebM, MOV)
+                </label>
+                <input
+                  id="video-file-input"
+                  type="file"
+                  accept="video/*"
+                  className="field-input"
+                  onChange={(e) => setSelectedFile(e.target.files?.[0] ?? null)}
+                  required
+                />
+                {selectedFile && (
+                  <p className="text-xs mt-1 font-mono-tabular" style={{ color: "var(--muted)" }}>
+                    {selectedFile.name} ({formatBytes(selectedFile.size)})
+                  </p>
+                )}
+              </div>
+
+              <div>
+                <label className="field-label" htmlFor="submission-note">
+                  Summary note (optional)
+                </label>
+                <input
+                  id="submission-note"
+                  className="field-input"
+                  value={note}
+                  onChange={(e) => setNote(e.target.value)}
+                  placeholder="What did you demo in this sprint?"
+                />
+              </div>
+
+              {uploadPct !== null && (
+                <div className="space-y-1">
+                  <div className="flex justify-between text-xs font-mono-tabular">
+                    <span>Uploading to R2 bucket...</span>
+                    <span>{uploadPct}%</span>
+                  </div>
+                  <div className="w-full h-2 rounded-full bg-slate-200 overflow-hidden">
+                    <div
+                      className="h-full transition-all"
+                      style={{ width: `${uploadPct}%`, background: "var(--accent)" }}
+                    />
+                  </div>
+                </div>
+              )}
+
+              <button
+                type="submit"
+                disabled={uploading || !selectedFile}
+                className="btn-primary w-full"
+              >
+                {uploading
+                  ? "Uploading video..."
+                  : mySubmission
+                  ? "Replace my sprint video"
+                  : "Upload sprint video"}
+              </button>
+            </form>
+
+            {/* Presentation Serial Manager */}
+            <div className="lg:col-span-6 hairline-card p-6 space-y-4">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-base font-semibold text-[#0F172A]">
+                    Presentation serial order
+                  </h2>
+                  <p className="text-sm mt-0.5" style={{ color: "var(--muted)" }}>
+                    {isManager
+                      ? "Arrange the exact order videos play one after another."
+                      : "Set by the project manager for the unified sprint player."}
+                  </p>
+                </div>
+                {isManager && orderDirty && (
+                  <button
+                    type="button"
+                    onClick={savePresentationOrder}
+                    disabled={savingOrder}
+                    className="btn-primary text-xs py-1.5 px-3"
+                  >
+                    {savingOrder ? "Saving..." : "Save serial"}
+                  </button>
+                )}
+              </div>
+
+              {orderedSubs.length === 0 ? (
+                <div
+                  className="p-6 rounded-lg border text-sm text-center"
+                  style={{
+                    borderColor: "var(--border)",
+                    background: "var(--bg)",
+                    color: "var(--muted)",
+                  }}
+                >
+                  No videos uploaded for {activeSprint.title} yet.
+                </div>
+              ) : (
+                <ol className="divide-y" style={{ borderColor: "var(--border)" }}>
+                  {orderedSubs.map((sub, idx) => (
+                    <li
+                      key={sub.id}
+                      className="py-3 flex items-center justify-between gap-3"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <span
+                          className="w-7 h-7 rounded-md flex items-center justify-center text-xs font-mono-tabular font-semibold shrink-0"
+                          style={{ background: "var(--bg)", border: "1px solid var(--border)" }}
+                        >
+                          {idx + 1}
+                        </span>
+                        <div className="min-w-0">
+                          <div className="text-sm font-medium text-[#0F172A] truncate">
+                            {sub.displayName}{" "}
+                            <span
+                              className="text-xs font-mono-tabular"
+                              style={{ color: "var(--muted)" }}
+                            >
+                              ({sub.memberCode})
+                            </span>
+                          </div>
+                          <div
+                            className="text-xs font-mono-tabular truncate"
+                            style={{ color: "var(--muted)" }}
+                          >
+                            {sub.fileName} · {formatDuration(sub.durationSeconds)}
+                          </div>
+                        </div>
+                      </div>
+
+                      {isManager && (
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            disabled={idx === 0}
+                            onClick={() => moveSubmission(idx, -1)}
+                            className="btn-secondary text-xs py-1 px-2"
+                          >
+                            Up
+                          </button>
+                          <button
+                            type="button"
+                            disabled={idx === orderedSubs.length - 1}
+                            onClick={() => moveSubmission(idx, 1)}
+                            className="btn-secondary text-xs py-1 px-2"
+                          >
+                            Down
+                          </button>
+                        </div>
+                      )}
+                    </li>
+                  ))}
+                </ol>
+              )}
+            </div>
+          </section>
+
+          {/* GMT+6 Submission Timing Transparency Ledger */}
+          <section className="hairline-card overflow-hidden">
+            <div className="px-6 py-4" style={{ borderBottom: "1px solid var(--border)" }}>
+              <h2 className="text-base font-semibold text-[#0F172A]">
+                Submission timing transparency ({activeSprint.title})
+              </h2>
+              <p className="text-sm mt-0.5" style={{ color: "var(--muted)" }}>
+                Live GMT+6 submission status for every project member.
+              </p>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-sm">
+                <thead>
+                  <tr
+                    className="text-xs font-semibold"
+                    style={{
+                      background: "var(--bg)",
+                      color: "var(--muted)",
+                      borderBottom: "1px solid var(--border)",
+                    }}
+                  >
+                    <th className="py-3 px-4">Serial</th>
+                    <th className="py-3 px-4">Member</th>
+                    <th className="py-3 px-4">Timing status</th>
+                    <th className="py-3 px-4">Submitted at (GMT+6)</th>
+                    <th className="py-3 px-4">Video file</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y" style={{ borderColor: "var(--border)" }}>
+                  {activeSprint.transparencyLedger.map((row) => {
+                    const badgeStyle =
+                      row.timingStatus.state === "on_time" ||
+                      row.timingStatus.state === "submitted"
+                        ? {
+                            color: "var(--ok)",
+                            background: "var(--ok-bg)",
+                            borderColor: "#bbf7d0",
+                          }
+                        : row.timingStatus.state === "late"
+                        ? {
+                            color: "var(--warn)",
+                            background: "var(--warn-bg)",
+                            borderColor: "#fecaca",
+                          }
+                        : {
+                            color: "var(--muted)",
+                            background: "var(--bg)",
+                            borderColor: "var(--border)",
+                          };
+
+                    return (
+                      <tr key={row.memberId}>
+                        <td className="py-3 px-4 font-mono-tabular text-xs">
+                          {row.presentationOrder ? `#${row.presentationOrder}` : "—"}
+                        </td>
+                        <td className="py-3 px-4">
+                          <div className="font-medium text-[#0F172A]">{row.displayName}</div>
+                          <div
+                            className="text-xs font-mono-tabular"
+                            style={{ color: "var(--muted)" }}
+                          >
+                            {row.memberCode} · {row.role === "manager" ? "Manager" : "Member"}
+                          </div>
+                        </td>
+                        <td className="py-3 px-4">
+                          <span
+                            className="inline-block text-xs font-medium px-2 py-0.5 rounded-full border"
+                            style={badgeStyle}
+                          >
+                            {row.timingStatus.label}
+                          </span>
+                        </td>
+                        <td className="py-3 px-4 font-mono-tabular text-xs">
+                          {row.submittedAtGmt6}
+                        </td>
+                        <td className="py-3 px-4 text-xs" style={{ color: "var(--muted)" }}>
+                          {row.fileName
+                            ? `${row.fileName} (${formatDuration(row.durationSeconds)})`
+                            : "—"}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </>
+      )}
+
+      {/* Team Members & Audit Activity */}
+      <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <div className="lg:col-span-6 hairline-card p-6 space-y-4">
+          <div className="flex items-center justify-between">
+            <h2 className="text-base font-semibold text-[#0F172A]">
+              Project members ({workspace.members.length})
+            </h2>
+            {isManager && (
+              <button
+                type="button"
+                onClick={() => setShowAddMember((v) => !v)}
+                className="btn-secondary text-xs py-1 px-2.5"
+              >
+                + Add member
+              </button>
+            )}
+          </div>
+
+          {showAddMember && isManager && (
+            <form
+              onSubmit={handleAddMember}
+              className="p-4 rounded-lg border space-y-3"
+              style={{ borderColor: "var(--border)", background: "var(--bg)" }}
+            >
+              {memberErr && (
+                <div className="text-xs" style={{ color: "var(--warn)" }}>
+                  {memberErr}
+                </div>
+              )}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <input
+                  className="field-input text-xs"
+                  value={newMemberName}
+                  onChange={(e) => setNewMemberName(e.target.value)}
+                  placeholder="Name"
+                  required
+                />
+                <input
+                  className="field-input text-xs"
+                  value={newMemberCode}
+                  onChange={(e) => setNewMemberCode(e.target.value)}
+                  placeholder="Member ID"
+                  required
+                />
+                <input
+                  type="password"
+                  className="field-input text-xs"
+                  value={newMemberPass}
+                  onChange={(e) => setNewMemberPass(e.target.value)}
+                  placeholder="Password"
+                  required
+                />
+              </div>
+              <div className="flex gap-2">
+                <button
+                  type="submit"
+                  disabled={addingMember}
+                  className="btn-primary text-xs py-1.5 px-3"
+                >
+                  {addingMember ? "Adding..." : "Save member"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowAddMember(false)}
+                  className="btn-secondary text-xs py-1.5 px-3"
+                >
+                  Cancel
+                </button>
+              </div>
+            </form>
+          )}
+
+          <ul className="divide-y text-sm" style={{ borderColor: "var(--border)" }}>
+            {workspace.members.map((m) => (
+              <li key={m.id} className="py-2.5 flex items-center justify-between">
+                <div>
+                  <span className="font-medium text-[#0F172A]">{m.displayName}</span>{" "}
+                  <span className="text-xs font-mono-tabular" style={{ color: "var(--muted)" }}>
+                    ({m.memberCode})
+                  </span>
+                </div>
+                <span className="text-xs" style={{ color: "var(--muted)" }}>
+                  {m.role === "manager" ? "Project Manager" : "Member"}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+
+        <div className="lg:col-span-6 hairline-card p-6 space-y-4">
+          <h2 className="text-base font-semibold text-[#0F172A]">
+            Submission audit log (GMT+6)
+          </h2>
+          {workspace.logs.length === 0 ? (
+            <p className="text-sm" style={{ color: "var(--muted)" }}>
+              No uploads recorded yet.
+            </p>
+          ) : (
+            <ul className="divide-y text-xs space-y-1" style={{ borderColor: "var(--border)" }}>
+              {workspace.logs.slice(0, 12).map((log) => (
+                <li key={log.id} className="py-2 flex items-center justify-between gap-2">
+                  <div>
+                    <span className="font-medium text-[#0F172A]">{log.displayName}</span>{" "}
+                    {log.action} <span className="font-mono-tabular">{log.fileName}</span> in{" "}
+                    <span className="font-medium">{log.sprintTitle}</span>
+                  </div>
+                  <div className="font-mono-tabular shrink-0" style={{ color: "var(--muted)" }}>
+                    {log.loggedAtGmt6}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </section>
+
+      {isManager && (
+        <section
+          className="hairline-card p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+          style={{ borderColor: "#fecaca" }}
+        >
+          <div className="space-y-1">
+            <h2 className="text-base font-semibold text-[#0F172A]">Delete project</h2>
+            <p className="text-sm" style={{ color: "var(--muted)" }}>
+              Permanently remove this project, all sprints, member credentials, and uploaded videos.
+            </p>
+            {deleteErr && (
+              <p className="text-xs font-medium" style={{ color: "var(--warn)" }}>
+                {deleteErr}
+              </p>
+            )}
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            {!confirmDelete ? (
+              <button
+                type="button"
+                onClick={() => setConfirmDelete(true)}
+                className="btn-secondary text-sm px-3.5 py-2"
+                style={{ color: "var(--warn)", borderColor: "#fecaca" }}
+              >
+                Delete project
+              </button>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  disabled={deletingProject}
+                  onClick={handleDeleteProject}
+                  className="btn-primary text-sm px-3.5 py-2"
+                  style={{ background: "var(--warn)", borderColor: "var(--warn)" }}
+                >
+                  {deletingProject ? "Deleting..." : "Confirm delete"}
+                </button>
+                <button
+                  type="button"
+                  disabled={deletingProject}
+                  onClick={() => setConfirmDelete(false)}
+                  className="btn-secondary text-sm px-3 py-2"
+                >
+                  Cancel
+                </button>
+              </>
+            )}
+          </div>
+        </section>
+      )}
+    </div>
+  );
+}

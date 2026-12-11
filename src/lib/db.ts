@@ -1,0 +1,142 @@
+import { Pool } from "pg";
+
+declare global {
+  // eslint-disable-next-line no-var
+  var __ogSubmissionPool: Pool | undefined;
+  // eslint-disable-next-line no-var
+  var __ogSchemaReadyPromise: Promise<void> | undefined;
+}
+
+const SCHEMA_SQL = `
+CREATE EXTENSION IF NOT EXISTS pgcrypto;
+
+CREATE TABLE IF NOT EXISTS projects (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  code TEXT UNIQUE NOT NULL,
+  name TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS members (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  project_id UUID NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  member_code TEXT NOT NULL,
+  display_name TEXT NOT NULL,
+  role TEXT NOT NULL CHECK (role IN ('manager', 'member')),
+  password_hash TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (project_id, member_code)
+);
+
+CREATE TABLE IF NOT EXISTS sprints (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  project_id UUID NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  sprint_number INT NOT NULL,
+  title TEXT NOT NULL,
+  deadline_at TIMESTAMPTZ NULL,
+  watch_id TEXT UNIQUE NOT NULL,
+  is_public BOOLEAN NOT NULL DEFAULT TRUE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (project_id, sprint_number)
+);
+
+CREATE TABLE IF NOT EXISTS submissions (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  sprint_id UUID NOT NULL REFERENCES sprints(id) ON DELETE CASCADE,
+  member_id UUID NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+  r2_key TEXT NOT NULL,
+  file_name TEXT NOT NULL,
+  content_type TEXT NOT NULL DEFAULT 'video/mp4',
+  file_size_bytes BIGINT NOT NULL DEFAULT 0,
+  duration_seconds DOUBLE PRECISION NULL,
+  presentation_order INT NOT NULL DEFAULT 1,
+  note TEXT NOT NULL DEFAULT '',
+  submitted_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (sprint_id, member_id)
+);
+
+CREATE TABLE IF NOT EXISTS submission_logs (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  sprint_id UUID NOT NULL REFERENCES sprints(id) ON DELETE CASCADE,
+  member_id UUID NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+  action TEXT NOT NULL CHECK (action IN ('uploaded', 'replaced')),
+  file_name TEXT NOT NULL,
+  logged_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_members_project ON members(project_id);
+CREATE INDEX IF NOT EXISTS idx_sprints_project ON sprints(project_id, sprint_number);
+CREATE INDEX IF NOT EXISTS idx_sprints_watch_id ON sprints(watch_id);
+CREATE INDEX IF NOT EXISTS idx_submissions_sprint_order ON submissions(sprint_id, presentation_order, submitted_at);
+CREATE INDEX IF NOT EXISTS idx_submission_logs_sprint ON submission_logs(sprint_id, logged_at DESC);
+`;
+
+function buildPgConnection(connectionString: string) {
+  const url = new URL(connectionString);
+  const sslMode = url.searchParams.get("sslmode");
+  const needsSsl =
+    Boolean(sslMode && sslMode !== "disable") ||
+    url.hostname.includes("aivencloud.com") ||
+    process.env.PGSSLMODE === "require";
+
+  // Remove sslmode from URL so pg-connection-string does not override ssl.rejectUnauthorized
+  url.searchParams.delete("sslmode");
+
+  return {
+    connectionString: url.toString(),
+    ssl: needsSsl ? { rejectUnauthorized: false } : undefined,
+  };
+}
+
+function createPool(): Pool {
+  const rawConnectionString = process.env.DATABASE_URL;
+  if (!rawConnectionString) {
+    throw new Error("DATABASE_URL environment variable is not configured.");
+  }
+
+  const { connectionString, ssl } = buildPgConnection(rawConnectionString);
+  const maxConnections = Math.min(
+    Math.max(Number(process.env.PG_POOL_MAX) || 3, 1),
+    10
+  );
+
+  return new Pool({
+    connectionString,
+    ssl,
+    max: maxConnections,
+    idleTimeoutMillis: 5000,
+    connectionTimeoutMillis: 8000,
+    allowExitOnIdle: true,
+  });
+}
+
+export function getPool(): Pool {
+  if (!global.__ogSubmissionPool) {
+    global.__ogSubmissionPool = createPool();
+  }
+  return global.__ogSubmissionPool;
+}
+
+/**
+ * Ensures schema tables exist once per server instance.
+ * Checks table existence first to avoid DDL locks on every cold start.
+ */
+export async function ensureSchema(): Promise<void> {
+  if (!global.__ogSchemaReadyPromise) {
+    global.__ogSchemaReadyPromise = (async () => {
+      const pool = getPool();
+      const check = await pool.query(
+        `SELECT to_regclass('public.submission_logs') AS tbl`
+      );
+      if (!check.rows[0]?.tbl) {
+        await pool.query(SCHEMA_SQL);
+      }
+    })().catch((err: unknown) => {
+      global.__ogSchemaReadyPromise = undefined;
+      throw err;
+    });
+  }
+  await global.__ogSchemaReadyPromise;
+}

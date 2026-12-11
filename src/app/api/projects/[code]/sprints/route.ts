@@ -1,0 +1,56 @@
+import { NextResponse } from "next/server";
+import { generateWatchId, getSession } from "@/lib/auth";
+import { ensureSchema, getPool } from "@/lib/db";
+import { gmt6LocalToIso } from "@/lib/time";
+import { invalidateProjectAndWatchCache } from "@/lib/project-queries";
+
+export async function POST(
+  req: Request,
+  context: { params: Promise<{ code: string }> }
+) {
+  try {
+    const { code } = await context.params;
+    const session = await getSession();
+    if (!session || session.projectCode.toLowerCase() !== code.toLowerCase()) {
+      return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
+    }
+    if (session.role !== "manager") {
+      return NextResponse.json(
+        { error: "Only the project manager can create new sprints." },
+        { status: 403 }
+      );
+    }
+
+    const body = await req.json();
+    const title = String(body.title || "").trim();
+    const deadlineIso = gmt6LocalToIso(body.deadlineGmt6);
+
+    await ensureSchema();
+    const pool = getPool();
+
+    const maxRes = await pool.query(
+      `SELECT COALESCE(MAX(sprint_number), 0) AS max_num FROM sprints WHERE project_id = $1`,
+      [session.projectId]
+    );
+    const nextNum = Number(maxRes.rows[0].max_num) + 1;
+    const sprintTitle = title || `Sprint ${nextNum}`;
+    const watchId = generateWatchId(11);
+
+    const insRes = await pool.query(
+      `INSERT INTO sprints (project_id, sprint_number, title, deadline_at, watch_id, is_public)
+       VALUES ($1, $2, $3, $4, $5, TRUE)
+       RETURNING id, sprint_number, title, deadline_at, watch_id, is_public`,
+      [session.projectId, nextNum, sprintTitle, deadlineIso, watchId]
+    );
+
+    invalidateProjectAndWatchCache({
+      projectCode: session.projectCode,
+      watchId: insRes.rows[0].watch_id,
+    });
+
+    return NextResponse.json({ sprint: insRes.rows[0] }, { status: 201 });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Failed to create sprint.";
+    return NextResponse.json({ error: message }, { status: 500 });
+  }
+}

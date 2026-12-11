@@ -1,0 +1,106 @@
+import { NextResponse } from "next/server";
+import { clearSessionCookieConfig, getSession } from "@/lib/auth";
+import { ensureSchema, getPool } from "@/lib/db";
+import {
+  getProjectWorkspace,
+  invalidateProjectAndWatchCache,
+} from "@/lib/project-queries";
+import { deleteR2Object } from "@/lib/r2";
+
+export async function GET(
+  _req: Request,
+  context: { params: Promise<{ code: string }> }
+) {
+  try {
+    const { code } = await context.params;
+    const session = await getSession();
+    const workspace = await getProjectWorkspace(code.toLowerCase());
+
+    if (!workspace) {
+      return NextResponse.json({ error: "Project not found." }, { status: 404 });
+    }
+
+    if (!session || session.projectId !== workspace.project.id) {
+      return NextResponse.json(
+        { error: "Sign in with your project member ID and password to view this workspace." },
+        { status: 401 }
+      );
+    }
+
+    return NextResponse.json({ workspace, currentUser: session });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Failed to load project.";
+    return NextResponse.json({ error: message }, { status: 500 });
+  }
+}
+
+export async function DELETE(
+  _req: Request,
+  context: { params: Promise<{ code: string }> }
+) {
+  try {
+    const { code } = await context.params;
+    const normalizedCode = code.toLowerCase();
+    const session = await getSession();
+
+    if (!session || session.projectCode.toLowerCase() !== normalizedCode) {
+      return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
+    }
+    if (session.role !== "manager") {
+      return NextResponse.json(
+        { error: "Only the project manager can delete this project." },
+        { status: 403 }
+      );
+    }
+
+    await ensureSchema();
+    const pool = getPool();
+
+    const metaRes = await pool.query(
+      `SELECT
+         COALESCE(
+           (SELECT json_agg(sp.watch_id) FROM sprints sp WHERE sp.project_id = $1),
+           '[]'::json
+         ) AS watch_ids,
+         COALESCE(
+           (SELECT json_agg(sub.r2_key)
+            FROM submissions sub
+            JOIN sprints sp ON sp.id = sub.sprint_id
+            WHERE sp.project_id = $1),
+           '[]'::json
+         ) AS r2_keys`,
+      [session.projectId]
+    );
+
+    const watchIds = (metaRes.rows[0]?.watch_ids || []) as string[];
+    const r2Keys = (metaRes.rows[0]?.r2_keys || []) as string[];
+
+    const delRes = await pool.query(
+      `DELETE FROM projects WHERE id = $1 AND LOWER(code) = $2 RETURNING id`,
+      [session.projectId, normalizedCode]
+    );
+    if (delRes.rowCount === 0) {
+      return NextResponse.json({ error: "Project not found." }, { status: 404 });
+    }
+
+    // Best-effort cleanup of stored R2 videos
+    if (r2Keys.length > 0) {
+      Promise.allSettled(r2Keys.map((key) => deleteR2Object(key))).catch(() => {});
+    }
+
+    invalidateProjectAndWatchCache({
+      projectCode: normalizedCode,
+      projectsList: true,
+    });
+    for (const watchId of watchIds) {
+      invalidateProjectAndWatchCache({ watchId });
+    }
+
+    const res = NextResponse.json({ ok: true });
+    res.cookies.set(clearSessionCookieConfig());
+    return res;
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Failed to delete project.";
+    return NextResponse.json({ error: message }, { status: 500 });
+  }
+}

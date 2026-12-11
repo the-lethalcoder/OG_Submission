@@ -1,0 +1,121 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import type { SessionPayload } from "@/lib/auth";
+import { formatGmt6 } from "@/lib/time";
+
+export default function TopBar({
+  initialSession,
+}: {
+  initialSession: SessionPayload | null;
+}) {
+  const router = useRouter();
+  const [clock, setClock] = useState<string>("");
+
+  useEffect(() => {
+    const tick = () => setClock(formatGmt6(new Date()));
+    tick();
+    const id = setInterval(tick, 1000);
+    return () => clearInterval(id);
+  }, []);
+
+  async function handleSignOut() {
+    await fetch("/api/auth/logout", { method: "POST" });
+    router.push("/");
+    router.refresh();
+  }
+
+  return (
+    <header
+      style={{ borderBottom: "1px solid var(--border)", background: "var(--surface)" }}
+      className="sticky top-0 z-30"
+    >
+      <div className="max-w-[1140px] mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-4">
+        <div className="flex items-center gap-5 min-w-0">
+          <Link
+            href="/"
+            className="flex items-center gap-2.5 text-[15px] font-bold tracking-tight text-[#0F172A] no-underline shrink-0"
+          >
+            <svg
+              width="28"
+              height="28"
+              viewBox="0 0 64 64"
+              fill="none"
+              aria-hidden="true"
+              className="shrink-0"
+            >
+              <rect width="64" height="64" rx="15" fill="#0052FF" />
+              <path
+                d="M25.5 14.5C25.5 12.9 27.3 12 28.6 12.9L42.2 21.4C43.4 22.2 43.4 24 42.2 24.8L28.6 33.3C27.3 34.2 25.5 33.3 25.5 31.7V14.5Z"
+                fill="#FFFFFF"
+              />
+              <rect x="13" y="38.5" width="38" height="4.8" rx="2.4" fill="#FFFFFF" />
+              <rect
+                x="13"
+                y="46"
+                width="29"
+                height="4.8"
+                rx="2.4"
+                fill="#FFFFFF"
+                fillOpacity="0.82"
+              />
+              <rect
+                x="13"
+                y="53.5"
+                width="19"
+                height="4.8"
+                rx="2.4"
+                fill="#FFFFFF"
+                fillOpacity="0.58"
+              />
+            </svg>
+            <span>OG_Submission</span>
+          </Link>
+
+          <span
+            className="hidden sm:inline-block text-xs font-mono-tabular px-2.5 py-1 rounded-md border"
+            style={{
+              borderColor: "var(--border)",
+              color: "var(--muted)",
+              background: "var(--bg)",
+            }}
+            title="Authoritative Bangladesh Standard Time (UTC+6)"
+          >
+            {clock || "Loading GMT+6..."}
+          </span>
+        </div>
+
+        <nav className="flex items-center gap-3 text-sm shrink-0">
+          {initialSession ? (
+            <>
+              <Link
+                href={`/project/${initialSession.projectCode}`}
+                className="px-3 py-1.5 rounded-md border text-[13px] font-medium no-underline transition-colors"
+                style={{
+                  borderColor: "var(--border)",
+                  color: "var(--ink)",
+                  background: "var(--bg)",
+                }}
+              >
+                {initialSession.displayName} ({initialSession.role === "manager" ? "Manager" : "Member"})
+              </Link>
+              <button
+                type="button"
+                onClick={handleSignOut}
+                className="btn-secondary text-[13px] py-1.5 px-3"
+              >
+                Sign out
+              </button>
+            </>
+          ) : (
+            <Link href="/" className="btn-secondary text-[13px] py-1.5 px-3 no-underline">
+              Sign in / New project
+            </Link>
+          )}
+        </nav>
+      </div>
+    </header>
+  );
+}

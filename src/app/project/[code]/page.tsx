@@ -1,0 +1,35 @@
+import { notFound } from "next/navigation";
+import { getSession } from "@/lib/auth";
+import { getProjectWorkspace } from "@/lib/project-queries";
+import MemberLoginCard from "@/components/MemberLoginCard";
+import ProjectWorkspace from "@/components/ProjectWorkspace";
+
+export const dynamic = "force-dynamic";
+
+export default async function ProjectPage({
+  params,
+}: {
+  params: Promise<{ code: string }>;
+}) {
+  const { code } = await params;
+  const workspace = await getProjectWorkspace(code.toLowerCase());
+  if (!workspace) {
+    notFound();
+  }
+
+  const session = await getSession();
+  if (!session || session.projectId !== workspace.project.id) {
+    return (
+      <div className="max-w-[480px] mx-auto px-4 py-14 space-y-4">
+        <MemberLoginCard
+          defaultProjectCode={workspace.project.code}
+          redirectTo={`/project/${workspace.project.code}`}
+          heading={`Sign in to ${workspace.project.name}`}
+          subtitle="Enter your assigned member ID and password to upload videos and view GMT+6 timing transparency."
+        />
+      </div>
+    );
+  }
+
+  return <ProjectWorkspace initialWorkspace={workspace} currentUser={session} />;
+}

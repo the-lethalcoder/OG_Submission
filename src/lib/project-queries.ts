@@ -1,0 +1,486 @@
+import { cachedQuery, invalidateCacheTags } from "./cache";
+import { ensureSchema, getPool } from "./db";
+import { formatGmt6, getTimingStatus } from "./time";
+
+export interface MemberSummary {
+  id: string;
+  memberCode: string;
+  displayName: string;
+  role: "manager" | "member";
+  createdAt: string;
+}
+
+export interface SubmissionItem {
+  id: string;
+  sprintId: string;
+  memberId: string;
+  memberCode: string;
+  displayName: string;
+  role: "manager" | "member";
+  fileName: string;
+  contentType: string;
+  fileSizeBytes: number;
+  durationSeconds: number | null;
+  presentationOrder: number;
+  note: string;
+  submittedAt: string;
+  submittedAtGmt6: string;
+  timingStatus: { label: string; state: "missing" | "submitted" | "on_time" | "late" };
+  videoUrl?: string;
+}
+
+export interface TransparencyRow {
+  memberId: string;
+  memberCode: string;
+  displayName: string;
+  role: "manager" | "member";
+  submissionId: string | null;
+  presentationOrder: number | null;
+  fileName: string | null;
+  durationSeconds: number | null;
+  submittedAt: string | null;
+  submittedAtGmt6: string;
+  timingStatus: { label: string; state: "missing" | "submitted" | "on_time" | "late" };
+}
+
+export interface SprintWorkspaceData {
+  id: string;
+  sprintNumber: number;
+  title: string;
+  deadlineAt: string | null;
+  deadlineAtGmt6: string;
+  watchId: string;
+  isPublic: boolean;
+  submissions: SubmissionItem[];
+  transparencyLedger: TransparencyRow[];
+}
+
+export interface SubmissionLogEntry {
+  id: string;
+  sprintId: string;
+  sprintTitle: string;
+  memberCode: string;
+  displayName: string;
+  action: "uploaded" | "replaced";
+  fileName: string;
+  loggedAt: string;
+  loggedAtGmt6: string;
+}
+
+interface RawMemberRow {
+  id: string;
+  member_code: string;
+  display_name: string;
+  role: "manager" | "member";
+  created_at: string;
+}
+
+interface RawSprintRow {
+  id: string;
+  sprint_number: number;
+  title: string;
+  deadline_at: string | null;
+  watch_id: string;
+  is_public: boolean;
+}
+
+interface RawSubmissionRow {
+  id: string;
+  sprint_id: string;
+  member_id: string;
+  member_code: string;
+  display_name: string;
+  role: "manager" | "member";
+  r2_key: string;
+  file_name: string;
+  content_type: string;
+  file_size_bytes: number | string;
+  duration_seconds: number | string | null;
+  presentation_order: number;
+  note: string;
+  submitted_at: string;
+}
+
+interface RawLogRow {
+  id: string;
+  sprint_id: string;
+  sprint_title: string;
+  member_code: string;
+  display_name: string;
+  action: "uploaded" | "replaced";
+  file_name: string;
+  logged_at: string;
+}
+
+/**
+ * Fetches full project workspace in a single SQL round-trip, backed by the two-tier cache.
+ */
+export async function getProjectWorkspace(projectCode: string) {
+  const code = projectCode.toLowerCase();
+  return cachedQuery({
+    key: `workspace:${code}`,
+    tags: [`project:${code}`],
+    revalidateSeconds: 60,
+    memoryTtlMs: 30_000,
+    fetcher: async () => {
+      await ensureSchema();
+      const pool = getPool();
+
+      const res = await pool.query(
+        `SELECT
+           p.id, p.code, p.name, p.description, p.created_at,
+           COALESCE(
+             (SELECT json_agg(m ORDER BY CASE WHEN m.role = 'manager' THEN 0 ELSE 1 END, m.created_at ASC)
+              FROM (SELECT id, member_code, display_name, role, created_at FROM members WHERE project_id = p.id) m),
+             '[]'::json
+           ) AS members,
+           COALESCE(
+             (SELECT json_agg(sp ORDER BY sp.sprint_number ASC)
+              FROM (SELECT id, sprint_number, title, deadline_at, watch_id, is_public FROM sprints WHERE project_id = p.id) sp),
+             '[]'::json
+           ) AS sprints,
+           COALESCE(
+             (SELECT json_agg(sub ORDER BY sub.presentation_order ASC, sub.submitted_at ASC)
+              FROM (
+                SELECT s.id, s.sprint_id, s.member_id, m.member_code, m.display_name, m.role,
+                       s.r2_key, s.file_name, s.content_type, s.file_size_bytes, s.duration_seconds,
+                       s.presentation_order, s.note, s.submitted_at
+                FROM submissions s
+                JOIN members m ON m.id = s.member_id
+                JOIN sprints sp ON sp.id = s.sprint_id
+                WHERE sp.project_id = p.id
+              ) sub),
+             '[]'::json
+           ) AS submissions,
+           COALESCE(
+             (SELECT json_agg(lg ORDER BY lg.logged_at DESC)
+              FROM (
+                SELECT l.id, l.sprint_id, sp.title AS sprint_title, m.member_code, m.display_name,
+                       l.action, l.file_name, l.logged_at
+                FROM submission_logs l
+                JOIN members m ON m.id = l.member_id
+                JOIN sprints sp ON sp.id = l.sprint_id
+                WHERE sp.project_id = p.id
+                ORDER BY l.logged_at DESC
+                LIMIT 50
+              ) lg),
+             '[]'::json
+           ) AS logs
+         FROM projects p
+         WHERE p.code = $1`,
+        [code]
+      );
+
+      if (res.rowCount === 0) return null;
+      const row = res.rows[0];
+
+      const rawMembers = (row.members || []) as RawMemberRow[];
+      const rawSprints = (row.sprints || []) as RawSprintRow[];
+      const rawSubs = (row.submissions || []) as RawSubmissionRow[];
+      const rawLogs = (row.logs || []) as RawLogRow[];
+
+      const members: MemberSummary[] = rawMembers.map((m) => ({
+        id: m.id,
+        memberCode: m.member_code,
+        displayName: m.display_name,
+        role: m.role,
+        createdAt: new Date(m.created_at).toISOString(),
+      }));
+
+      const sprints: SprintWorkspaceData[] = rawSprints.map((sp) => {
+        const deadlineIso = sp.deadline_at ? new Date(sp.deadline_at).toISOString() : null;
+        const sprintSubs: SubmissionItem[] = rawSubs
+          .filter((sub) => sub.sprint_id === sp.id)
+          .map((sub) => {
+            const subIso = new Date(sub.submitted_at).toISOString();
+            return {
+              id: sub.id,
+              sprintId: sub.sprint_id,
+              memberId: sub.member_id,
+              memberCode: sub.member_code,
+              displayName: sub.display_name,
+              role: sub.role,
+              fileName: sub.file_name,
+              contentType: sub.content_type,
+              fileSizeBytes: Number(sub.file_size_bytes),
+              durationSeconds:
+                sub.duration_seconds !== null ? Number(sub.duration_seconds) : null,
+              presentationOrder: Number(sub.presentation_order),
+              note: sub.note || "",
+              submittedAt: subIso,
+              submittedAtGmt6: formatGmt6(subIso),
+              timingStatus: getTimingStatus(subIso, deadlineIso),
+            };
+          });
+
+        const subByMember = new Map(sprintSubs.map((s) => [s.memberId, s]));
+        const transparencyLedger: TransparencyRow[] = members.map((m) => {
+          const sub = subByMember.get(m.id);
+          return {
+            memberId: m.id,
+            memberCode: m.memberCode,
+            displayName: m.displayName,
+            role: m.role,
+            submissionId: sub?.id ?? null,
+            presentationOrder: sub?.presentationOrder ?? null,
+            fileName: sub?.fileName ?? null,
+            durationSeconds: sub?.durationSeconds ?? null,
+            submittedAt: sub?.submittedAt ?? null,
+            submittedAtGmt6: sub ? sub.submittedAtGmt6 : "—",
+            timingStatus: sub
+              ? sub.timingStatus
+              : { label: "Pending submission", state: "missing" },
+          };
+        });
+
+        return {
+          id: sp.id,
+          sprintNumber: Number(sp.sprint_number),
+          title: sp.title,
+          deadlineAt: deadlineIso,
+          deadlineAtGmt6: formatGmt6(deadlineIso),
+          watchId: sp.watch_id,
+          isPublic: Boolean(sp.is_public),
+          submissions: sprintSubs,
+          transparencyLedger,
+        };
+      });
+
+      const logs: SubmissionLogEntry[] = rawLogs.map((l) => {
+        const iso = new Date(l.logged_at).toISOString();
+        return {
+          id: l.id,
+          sprintId: l.sprint_id,
+          sprintTitle: l.sprint_title,
+          memberCode: l.member_code,
+          displayName: l.display_name,
+          action: l.action,
+          fileName: l.file_name,
+          loggedAt: iso,
+          loggedAtGmt6: formatGmt6(iso),
+        };
+      });
+
+      return {
+        project: {
+          id: row.id as string,
+          code: row.code as string,
+          name: row.name as string,
+          description: (row.description as string) || "",
+          createdAt: new Date(row.created_at).toISOString(),
+          createdAtGmt6: formatGmt6(row.created_at),
+        },
+        members,
+        sprints,
+        logs,
+      };
+    },
+  });
+}
+
+async function getCachedWatchPayload(watchId: string) {
+  return cachedQuery({
+    key: `watch:${watchId}`,
+    tags: [`watch:${watchId}`],
+    revalidateSeconds: 60,
+    memoryTtlMs: 30_000,
+    fetcher: async () => {
+      await ensureSchema();
+      const pool = getPool();
+
+      const res = await pool.query(
+        `SELECT
+           sp.id AS sprint_id, sp.project_id, sp.sprint_number, sp.title,
+           sp.deadline_at, sp.watch_id, sp.is_public,
+           p.code AS project_code, p.name AS project_name, p.description AS project_description,
+           COALESCE(
+             (SELECT json_agg(m ORDER BY CASE WHEN m.role = 'manager' THEN 0 ELSE 1 END, m.created_at ASC)
+              FROM (SELECT id, member_code, display_name, role, created_at FROM members WHERE project_id = sp.project_id) m),
+             '[]'::json
+           ) AS members,
+           COALESCE(
+             (SELECT json_agg(sub ORDER BY sub.presentation_order ASC, sub.submitted_at ASC)
+              FROM (
+                SELECT s.id, s.sprint_id, s.member_id, m.member_code, m.display_name, m.role,
+                       s.r2_key, s.file_name, s.content_type, s.file_size_bytes, s.duration_seconds,
+                       s.presentation_order, s.note, s.submitted_at
+                FROM submissions s
+                JOIN members m ON m.id = s.member_id
+                WHERE s.sprint_id = sp.id
+              ) sub),
+             '[]'::json
+           ) AS submissions
+         FROM sprints sp
+         JOIN projects p ON p.id = sp.project_id
+         WHERE sp.watch_id = $1`,
+        [watchId]
+      );
+
+      if (res.rowCount === 0) return null;
+      const sp = res.rows[0];
+      const deadlineIso = sp.deadline_at ? new Date(sp.deadline_at).toISOString() : null;
+      const rawMembers = (sp.members || []) as RawMemberRow[];
+      const rawSubs = (sp.submissions || []) as RawSubmissionRow[];
+
+      const r2KeyMap: Record<string, string> = {};
+      const clips: SubmissionItem[] = rawSubs.map((sub) => {
+        const subIso = new Date(sub.submitted_at).toISOString();
+        r2KeyMap[sub.id] = sub.r2_key;
+        return {
+          id: sub.id,
+          sprintId: sub.sprint_id,
+          memberId: sub.member_id,
+          memberCode: sub.member_code,
+          displayName: sub.display_name,
+          role: sub.role,
+          fileName: sub.file_name,
+          contentType: sub.content_type,
+          fileSizeBytes: Number(sub.file_size_bytes),
+          durationSeconds:
+            sub.duration_seconds !== null ? Number(sub.duration_seconds) : null,
+          presentationOrder: Number(sub.presentation_order),
+          note: sub.note || "",
+          submittedAt: subIso,
+          submittedAtGmt6: formatGmt6(subIso),
+          timingStatus: getTimingStatus(subIso, deadlineIso),
+          videoUrl: `/api/watch/${sp.watch_id}/stream/${sub.id}`,
+        };
+      });
+
+      const clipByMember = new Map(clips.map((c) => [c.memberId, c]));
+      const transparencyLedger: TransparencyRow[] = rawMembers.map((m) => {
+        const clip = clipByMember.get(m.id);
+        return {
+          memberId: m.id,
+          memberCode: m.member_code,
+          displayName: m.display_name,
+          role: m.role,
+          submissionId: clip?.id ?? null,
+          presentationOrder: clip?.presentationOrder ?? null,
+          fileName: clip?.fileName ?? null,
+          durationSeconds: clip?.durationSeconds ?? null,
+          submittedAt: clip?.submittedAt ?? null,
+          submittedAtGmt6: clip ? clip.submittedAtGmt6 : "—",
+          timingStatus: clip
+            ? clip.timingStatus
+            : { label: "Pending submission", state: "missing" },
+        };
+      });
+
+      return {
+        watchId: sp.watch_id as string,
+        isPublic: Boolean(sp.is_public),
+        projectId: sp.project_id as string,
+        projectCode: sp.project_code as string,
+        projectName: sp.project_name as string,
+        projectDescription: (sp.project_description as string) || "",
+        sprintId: sp.sprint_id as string,
+        sprintNumber: Number(sp.sprint_number),
+        sprintTitle: sp.title as string,
+        deadlineAt: deadlineIso,
+        deadlineAtGmt6: formatGmt6(deadlineIso),
+        clips,
+        transparencyLedger,
+        r2KeyMap,
+      };
+    },
+  });
+}
+
+export async function getWatchPresentation(watchId: string, viewerProjectId?: string | null) {
+  const payload = await getCachedWatchPayload(watchId);
+  if (!payload) return null;
+
+  const canView = payload.isPublic || (viewerProjectId && viewerProjectId === payload.projectId);
+  if (!canView) {
+    return {
+      authorized: false as const,
+      watchId: payload.watchId,
+      isPublic: false,
+      projectCode: payload.projectCode,
+      projectName: payload.projectName,
+      sprintTitle: payload.sprintTitle,
+    };
+  }
+
+  const { r2KeyMap: _omit, ...publicPayload } = payload;
+  return {
+    authorized: true as const,
+    ...publicPayload,
+  };
+}
+
+export async function getWatchStreamClip(
+  watchId: string,
+  submissionId: string,
+  viewerProjectId?: string | null
+) {
+  const payload = await getCachedWatchPayload(watchId);
+  if (!payload) return null;
+
+  const canView = payload.isPublic || (viewerProjectId && viewerProjectId === payload.projectId);
+  if (!canView) {
+    return { authorized: false as const };
+  }
+
+  const clip = payload.clips.find((c) => c.id === submissionId);
+  const r2Key = payload.r2KeyMap[submissionId];
+  if (!clip || !r2Key) return null;
+
+  return {
+    authorized: true as const,
+    isPublic: payload.isPublic,
+    r2Key,
+    contentType: clip.contentType || "video/mp4",
+    fileSizeBytes: clip.fileSizeBytes,
+  };
+}
+
+export function invalidateProjectAndWatchCache(params: {
+  projectCode?: string;
+  watchId?: string;
+  projectsList?: boolean;
+}) {
+  const tags: string[] = [];
+  if (params.projectCode) tags.push(`project:${params.projectCode.toLowerCase()}`);
+  if (params.watchId) tags.push(`watch:${params.watchId}`);
+  if (params.projectsList) tags.push("projects:list");
+  if (tags.length > 0) invalidateCacheTags(tags);
+}
+
+export interface ProjectListItem {
+  code: string;
+  name: string;
+  sprintCount: number;
+  submissionCount: number;
+}
+
+export async function getPublicProjectList(): Promise<ProjectListItem[]> {
+  return cachedQuery({
+    key: "projects:list",
+    tags: ["projects:list"],
+    revalidateSeconds: 60,
+    memoryTtlMs: 30_000,
+    fetcher: async () => {
+      await ensureSchema();
+      const pool = getPool();
+      const res = await pool.query(
+        `SELECT p.code, p.name,
+                COUNT(DISTINCT sp.id)::int AS sprint_count,
+                COUNT(DISTINCT sub.id)::int AS submission_count
+         FROM projects p
+         LEFT JOIN sprints sp ON sp.project_id = p.id
+         LEFT JOIN submissions sub ON sub.sprint_id = sp.id
+         GROUP BY p.id
+         ORDER BY p.created_at DESC
+         LIMIT 25`
+      );
+      return res.rows.map((r) => ({
+        code: r.code as string,
+        name: r.name as string,
+        sprintCount: Number(r.sprint_count),
+        submissionCount: Number(r.submission_count),
+      }));
+    },
+  });
+}

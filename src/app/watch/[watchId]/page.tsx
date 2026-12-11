@@ -1,0 +1,57 @@
+import { notFound } from "next/navigation";
+import { getSession } from "@/lib/auth";
+import { getWatchPresentation } from "@/lib/project-queries";
+import MemberLoginCard from "@/components/MemberLoginCard";
+import UnifiedSprintPlayer from "@/components/UnifiedSprintPlayer";
+
+export const dynamic = "force-dynamic";
+
+export default async function WatchPage({
+  params,
+}: {
+  params: Promise<{ watchId: string }>;
+}) {
+  const { watchId } = await params;
+  const session = await getSession();
+  const data = await getWatchPresentation(watchId, session?.projectId);
+
+  if (!data) {
+    notFound();
+  }
+
+  if (!data.authorized) {
+    return (
+      <div className="max-w-[500px] mx-auto px-4 py-14 space-y-4">
+        <div className="hairline-card p-5 space-y-1.5">
+          <h1 className="text-lg font-semibold text-[#0F172A]">Private sprint presentation</h1>
+          <p className="text-sm" style={{ color: "var(--muted)" }}>
+            <strong>{data.projectName}</strong> ({data.sprintTitle}) has been set to private by the
+            project manager. Sign in as a project member to watch.
+          </p>
+        </div>
+
+        <MemberLoginCard
+          defaultProjectCode={data.projectCode}
+          redirectTo={`/watch/${watchId}`}
+          heading="Sign in to watch"
+          subtitle="Enter your project member ID and password."
+        />
+      </div>
+    );
+  }
+
+  return (
+    <UnifiedSprintPlayer
+      watchId={data.watchId}
+      isPublic={data.isPublic}
+      projectCode={data.projectCode}
+      projectName={data.projectName}
+      projectDescription={data.projectDescription}
+      sprintTitle={data.sprintTitle}
+      deadlineAtGmt6={data.deadlineAtGmt6}
+      clips={data.clips}
+      transparencyLedger={data.transparencyLedger}
+      isMemberViewer={Boolean(session && session.projectId === data.projectId)}
+    />
+  );
+}

@@ -1,0 +1,64 @@
+-- OG_Submission PostgreSQL Schema (Aiven.io compatible)
+CREATE EXTENSION IF NOT EXISTS pgcrypto;
+
+CREATE TABLE IF NOT EXISTS projects (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  code TEXT UNIQUE NOT NULL,
+  name TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS members (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  project_id UUID NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  member_code TEXT NOT NULL,
+  display_name TEXT NOT NULL,
+  role TEXT NOT NULL CHECK (role IN ('manager', 'member')),
+  password_hash TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (project_id, member_code)
+);
+
+CREATE TABLE IF NOT EXISTS sprints (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  project_id UUID NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  sprint_number INT NOT NULL,
+  title TEXT NOT NULL,
+  deadline_at TIMESTAMPTZ NULL,
+  watch_id TEXT UNIQUE NOT NULL,
+  is_public BOOLEAN NOT NULL DEFAULT TRUE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (project_id, sprint_number)
+);
+
+CREATE TABLE IF NOT EXISTS submissions (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  sprint_id UUID NOT NULL REFERENCES sprints(id) ON DELETE CASCADE,
+  member_id UUID NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+  r2_key TEXT NOT NULL,
+  file_name TEXT NOT NULL,
+  content_type TEXT NOT NULL DEFAULT 'video/mp4',
+  file_size_bytes BIGINT NOT NULL DEFAULT 0,
+  duration_seconds DOUBLE PRECISION NULL,
+  presentation_order INT NOT NULL DEFAULT 1,
+  note TEXT NOT NULL DEFAULT '',
+  submitted_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (sprint_id, member_id)
+);
+
+CREATE TABLE IF NOT EXISTS submission_logs (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  sprint_id UUID NOT NULL REFERENCES sprints(id) ON DELETE CASCADE,
+  member_id UUID NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+  action TEXT NOT NULL CHECK (action IN ('uploaded', 'replaced')),
+  file_name TEXT NOT NULL,
+  logged_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_members_project ON members(project_id);
+CREATE INDEX IF NOT EXISTS idx_sprints_project ON sprints(project_id, sprint_number);
+CREATE INDEX IF NOT EXISTS idx_sprints_watch_id ON sprints(watch_id);
+CREATE INDEX IF NOT EXISTS idx_submissions_sprint_order ON submissions(sprint_id, presentation_order, submitted_at);
+CREATE INDEX IF NOT EXISTS idx_submission_logs_sprint ON submission_logs(sprint_id, logged_at DESC);

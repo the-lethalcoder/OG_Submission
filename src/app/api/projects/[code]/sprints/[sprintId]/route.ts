@@ -1,0 +1,63 @@
+import { NextResponse } from "next/server";
+import { getSession } from "@/lib/auth";
+import { ensureSchema, getPool } from "@/lib/db";
+import { gmt6LocalToIso } from "@/lib/time";
+import { invalidateProjectAndWatchCache } from "@/lib/project-queries";
+
+export async function PATCH(
+  req: Request,
+  context: { params: Promise<{ code: string; sprintId: string }> }
+) {
+  try {
+    const { code, sprintId } = await context.params;
+    const session = await getSession();
+    if (!session || session.projectCode.toLowerCase() !== code.toLowerCase()) {
+      return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
+    }
+    if (session.role !== "manager") {
+      return NextResponse.json(
+        { error: "Only the project manager can modify sprint visibility or deadlines." },
+        { status: 403 }
+      );
+    }
+
+    const body = await req.json();
+    await ensureSchema();
+    const pool = getPool();
+
+    const existing = await pool.query(
+      `SELECT id, title, deadline_at, is_public FROM sprints WHERE id = $1 AND project_id = $2`,
+      [sprintId, session.projectId]
+    );
+    if (existing.rowCount === 0) {
+      return NextResponse.json({ error: "Sprint not found." }, { status: 404 });
+    }
+
+    const current = existing.rows[0];
+    const nextPublic = typeof body.isPublic === "boolean" ? body.isPublic : current.is_public;
+    const nextTitle =
+      typeof body.title === "string" && body.title.trim() ? body.title.trim() : current.title;
+    const nextDeadline =
+      "deadlineGmt6" in body
+        ? gmt6LocalToIso(body.deadlineGmt6)
+        : current.deadline_at;
+
+    const updated = await pool.query(
+      `UPDATE sprints
+       SET is_public = $1, title = $2, deadline_at = $3
+       WHERE id = $4 AND project_id = $5
+       RETURNING id, sprint_number, title, deadline_at, watch_id, is_public`,
+      [nextPublic, nextTitle, nextDeadline, sprintId, session.projectId]
+    );
+
+    invalidateProjectAndWatchCache({
+      projectCode: session.projectCode,
+      watchId: updated.rows[0].watch_id,
+    });
+
+    return NextResponse.json({ sprint: updated.rows[0] });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Failed to update sprint.";
+    return NextResponse.json({ error: message }, { status: 500 });
+  }
+}
