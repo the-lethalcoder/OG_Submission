@@ -234,6 +234,7 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
 
   // Share link copy state
   const [copied, setCopied] = useState(false);
+  const [copiedCode, setCopiedCode] = useState(false);
   const [togglingVis, setTogglingVis] = useState(false);
 
   // Deadline edit state (PM)
@@ -471,6 +472,12 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
     }
   }
 
+  function copyProjectCode() {
+    navigator.clipboard.writeText(workspace.project.code);
+    setCopiedCode(true);
+    setTimeout(() => setCopiedCode(false), 1800);
+  }
+
   function copyWatchLink() {
     if (!activeSprint) return;
     const url = `${window.location.origin}/watch/${activeSprint.watchId}`;
@@ -536,6 +543,42 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
           Signed in as <strong className="text-[#0F172A]">{currentUser.displayName}</strong>{" "}
           <span className="font-mono-tabular">({currentUser.memberCode})</span>
         </div>
+      </section>
+
+      {/* Big Bold Project Code Reminder Banner */}
+      <section
+        className="px-5 py-4 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+        style={{
+          background: "#eff6ff",
+          borderColor: "#bfdbfe",
+          color: "#0f172a",
+        }}
+      >
+        <div className="space-y-0.5">
+          <div className="text-base sm:text-lg font-bold tracking-tight flex items-center gap-2.5 flex-wrap">
+            <span>Project Code:</span>
+            <code
+              className="text-lg sm:text-xl font-bold font-mono-tabular px-2.5 py-0.5 rounded-md border"
+              style={{
+                background: "#ffffff",
+                borderColor: "#93c5fd",
+                color: "var(--accent)",
+              }}
+            >
+              {workspace.project.code}
+            </code>
+          </div>
+          <p className="text-sm font-semibold" style={{ color: "#1e3a8a" }}>
+            Remember &amp; share this Project Code — every member needs it along with their Member ID ({currentUser.memberCode}) to sign in.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={copyProjectCode}
+          className="btn-primary text-xs px-3.5 py-2 shrink-0"
+        >
+          {copiedCode ? "Copied Project Code" : "Copy Project Code"}
+        </button>
       </section>
 
       {/* Sprint Tabs */}

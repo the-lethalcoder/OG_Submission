@@ -174,6 +174,22 @@ export default function HomePortal({
                 </p>
               </div>
 
+              <div
+                className="px-4 py-3 rounded-lg border"
+                style={{
+                  background: "#eff6ff",
+                  borderColor: "#bfdbfe",
+                  color: "#0f172a",
+                }}
+              >
+                <p className="text-base sm:text-lg font-bold tracking-tight">
+                  Save &amp; share your Project Code and Member IDs
+                </p>
+                <p className="text-xs sm:text-sm mt-0.5" style={{ color: "#1e3a8a" }}>
+                  Every member must remember the Project Code and their own Member ID to log in later.
+                </p>
+              </div>
+
               {createError && (
                 <div
                   className="text-sm px-3 py-2 rounded-md border"

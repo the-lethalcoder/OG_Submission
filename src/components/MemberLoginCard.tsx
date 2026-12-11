@@ -63,6 +63,22 @@ export default function MemberLoginCard({
         </p>
       </div>
 
+      <div
+        className="px-4 py-3 rounded-lg border"
+        style={{
+          background: "#eff6ff",
+          borderColor: "#bfdbfe",
+          color: "#0f172a",
+        }}
+      >
+        <p className="text-base sm:text-lg font-bold tracking-tight">
+          Remember your Project Code &amp; Member ID
+        </p>
+        <p className="text-xs sm:text-sm mt-0.5" style={{ color: "#1e3a8a" }}>
+          Every member needs their Project Code, Member ID, and password to sign in and upload sprints.
+        </p>
+      </div>
+
       {error && (
         <div
           className="text-sm px-3 py-2 rounded-md border"
