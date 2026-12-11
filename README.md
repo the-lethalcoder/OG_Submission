@@ -24,8 +24,8 @@ A lightweight Next.js + PostgreSQL + Cloudflare R2 web app for team sprint video
 ## Step 1: Clone & Install
 
 ```bash
-git clone <your-repo-url>
-cd "CSE470 Sprint Submitter"
+git clone https://github.com/the-lethalcoder/OG_Submission.git
+cd OG_Submission
 npm install
 ```
 
