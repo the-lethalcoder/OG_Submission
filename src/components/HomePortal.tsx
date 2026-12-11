@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import type { SessionPayload } from "@/lib/auth";
 import type { ProjectListItem } from "@/lib/project-queries";
+import { DEFAULT_TIMEZONE, TIMEZONE_OPTIONS, getTimeZoneShortOffset } from "@/lib/time";
 import MemberLoginCard from "./MemberLoginCard";
 
 interface DraftMember {
@@ -28,6 +29,7 @@ export default function HomePortal({
   const [projectName, setProjectName] = useState("");
   const [projectCode, setProjectCode] = useState("");
   const [description, setDescription] = useState("");
+  const [timezone, setTimezone] = useState(DEFAULT_TIMEZONE);
   const [sprintCount, setSprintCount] = useState(3);
   const [firstSprintTitle, setFirstSprintTitle] = useState("Sprint 1");
   const [firstSprintDeadlineGmt6, setFirstSprintDeadlineGmt6] = useState("");
@@ -71,6 +73,7 @@ export default function HomePortal({
           name: projectName,
           projectCode: projectCode || undefined,
           description,
+          timezone,
           sprintCount,
           firstSprintTitle,
           firstSprintDeadlineGmt6: firstSprintDeadlineGmt6 || null,
@@ -109,12 +112,12 @@ export default function HomePortal({
     <div className="max-w-[1040px] mx-auto px-4 sm:px-6 py-10 space-y-10">
       <section className="max-w-[68ch] space-y-3">
         <h1 className="text-3xl sm:text-4xl font-bold tracking-tight text-[#0F172A] leading-tight">
-          Sprint video submissions with GMT+6 timing transparency
+          Sprint video submissions with full timing transparency
         </h1>
         <p className="text-base leading-relaxed" style={{ color: "var(--muted)" }}>
           Create a project, assign each member an ID and password, collect individual sprint videos
-          with exact Bangladesh Standard Time (GMT+6) logs, arrange presentation order, and share a
-          single sequential watch link.
+          with exact timestamp logs in your project&apos;s timezone, arrange presentation order, and
+          share a single sequential watch link.
         </p>
 
         {session && (
@@ -231,17 +234,36 @@ export default function HomePortal({
                 </div>
               </div>
 
-              <div>
-                <label className="field-label" htmlFor="proj-desc">
-                  Description (optional)
-                </label>
-                <input
-                  id="proj-desc"
-                  className="field-input"
-                  value={description}
-                  onChange={(e) => setDescription(e.target.value)}
-                  placeholder="Course or product summary"
-                />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="field-label" htmlFor="proj-desc">
+                    Description (optional)
+                  </label>
+                  <input
+                    id="proj-desc"
+                    className="field-input"
+                    value={description}
+                    onChange={(e) => setDescription(e.target.value)}
+                    placeholder="Course or product summary"
+                  />
+                </div>
+                <div>
+                  <label className="field-label" htmlFor="proj-tz">
+                    Project timezone
+                  </label>
+                  <select
+                    id="proj-tz"
+                    className="field-input"
+                    value={timezone}
+                    onChange={(e) => setTimezone(e.target.value)}
+                  >
+                    {TIMEZONE_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </div>
 
               <div
@@ -275,7 +297,7 @@ export default function HomePortal({
                 </div>
                 <div>
                   <label className="field-label" htmlFor="sprint-one-deadline">
-                    Sprint 1 deadline (GMT+6)
+                    Sprint 1 deadline ({getTimeZoneShortOffset(timezone)})
                   </label>
                   <input
                     id="sprint-one-deadline"
@@ -441,7 +463,7 @@ export default function HomePortal({
             <h3 className="text-sm font-semibold text-[#0F172A]">How OG_Submission works</h3>
             <ol className="list-decimal pl-4 space-y-1.5">
               <li>Project manager creates the project with member IDs and passwords.</li>
-              <li>Each member logs in and uploads their own sprint video (recorded in GMT+6).</li>
+              <li>Each member logs in and uploads their own sprint video (timestamped in the project&apos;s timezone).</li>
               <li>Manager sets the presentation serial and Public/Private link status.</li>
               <li>One YouTube-style link plays every member&apos;s video back to back.</li>
             </ol>

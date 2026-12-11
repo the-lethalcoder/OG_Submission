@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { generateWatchId, getSession } from "@/lib/auth";
 import { ensureSchema, getPool } from "@/lib/db";
-import { gmt6LocalToIso } from "@/lib/time";
+import { DEFAULT_TIMEZONE, zonedLocalToIso } from "@/lib/time";
 import { invalidateProjectAndWatchCache } from "@/lib/project-queries";
 
 export async function POST(
@@ -23,10 +23,16 @@ export async function POST(
 
     const body = await req.json();
     const title = String(body.title || "").trim();
-    const deadlineIso = gmt6LocalToIso(body.deadlineGmt6);
 
     await ensureSchema();
     const pool = getPool();
+
+    const projRes = await pool.query(
+      `SELECT timezone FROM projects WHERE id = $1`,
+      [session.projectId]
+    );
+    const projectTz = (projRes.rows[0]?.timezone as string) || DEFAULT_TIMEZONE;
+    const deadlineIso = zonedLocalToIso(body.deadlineGmt6, projectTz);
 
     const maxRes = await pool.query(
       `SELECT COALESCE(MAX(sprint_number), 0) AS max_num FROM sprints WHERE project_id = $1`,

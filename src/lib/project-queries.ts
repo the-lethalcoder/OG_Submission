@@ -1,6 +1,12 @@
 import { cachedQuery, invalidateCacheTags } from "./cache";
 import { ensureSchema, getPool } from "./db";
-import { formatGmt6, getTimingStatus } from "./time";
+import {
+  DEFAULT_TIMEZONE,
+  formatInTimeZone,
+  getTimeZoneShortOffset,
+  getTimingStatus,
+  isValidTimeZone,
+} from "./time";
 
 export interface MemberSummary {
   id: string;
@@ -128,7 +134,7 @@ export async function getProjectWorkspace(projectCode: string) {
 
       const res = await pool.query(
         `SELECT
-           p.id, p.code, p.name, p.description, p.created_at,
+           p.id, p.code, p.name, p.description, p.timezone, p.created_at,
            COALESCE(
              (SELECT json_agg(m ORDER BY CASE WHEN m.role = 'manager' THEN 0 ELSE 1 END, m.created_at ASC)
               FROM (SELECT id, member_code, display_name, role, created_at FROM members WHERE project_id = p.id) m),
@@ -173,6 +179,8 @@ export async function getProjectWorkspace(projectCode: string) {
 
       if (res.rowCount === 0) return null;
       const row = res.rows[0];
+      const projectTz = isValidTimeZone(row.timezone) ? (row.timezone as string) : DEFAULT_TIMEZONE;
+      const timezoneOffset = getTimeZoneShortOffset(projectTz);
 
       const rawMembers = (row.members || []) as RawMemberRow[];
       const rawSprints = (row.sprints || []) as RawSprintRow[];
@@ -208,7 +216,7 @@ export async function getProjectWorkspace(projectCode: string) {
               presentationOrder: Number(sub.presentation_order),
               note: sub.note || "",
               submittedAt: subIso,
-              submittedAtGmt6: formatGmt6(subIso),
+              submittedAtGmt6: formatInTimeZone(subIso, projectTz),
               timingStatus: getTimingStatus(subIso, deadlineIso),
             };
           });
@@ -238,7 +246,7 @@ export async function getProjectWorkspace(projectCode: string) {
           sprintNumber: Number(sp.sprint_number),
           title: sp.title,
           deadlineAt: deadlineIso,
-          deadlineAtGmt6: formatGmt6(deadlineIso),
+          deadlineAtGmt6: formatInTimeZone(deadlineIso, projectTz),
           watchId: sp.watch_id,
           isPublic: Boolean(sp.is_public),
           submissions: sprintSubs,
@@ -257,7 +265,7 @@ export async function getProjectWorkspace(projectCode: string) {
           action: l.action,
           fileName: l.file_name,
           loggedAt: iso,
-          loggedAtGmt6: formatGmt6(iso),
+          loggedAtGmt6: formatInTimeZone(iso, projectTz),
         };
       });
 
@@ -267,8 +275,10 @@ export async function getProjectWorkspace(projectCode: string) {
           code: row.code as string,
           name: row.name as string,
           description: (row.description as string) || "",
+          timezone: projectTz,
+          timezoneOffset,
           createdAt: new Date(row.created_at).toISOString(),
-          createdAtGmt6: formatGmt6(row.created_at),
+          createdAtGmt6: formatInTimeZone(row.created_at, projectTz),
         },
         members,
         sprints,
@@ -292,7 +302,7 @@ async function getCachedWatchPayload(watchId: string) {
         `SELECT
            sp.id AS sprint_id, sp.project_id, sp.sprint_number, sp.title,
            sp.deadline_at, sp.watch_id, sp.is_public,
-           p.code AS project_code, p.name AS project_name, p.description AS project_description,
+           p.code AS project_code, p.name AS project_name, p.description AS project_description, p.timezone AS project_timezone,
            COALESCE(
              (SELECT json_agg(m ORDER BY CASE WHEN m.role = 'manager' THEN 0 ELSE 1 END, m.created_at ASC)
               FROM (SELECT id, member_code, display_name, role, created_at FROM members WHERE project_id = sp.project_id) m),
@@ -318,6 +328,10 @@ async function getCachedWatchPayload(watchId: string) {
 
       if (res.rowCount === 0) return null;
       const sp = res.rows[0];
+      const projectTz = isValidTimeZone(sp.project_timezone)
+        ? (sp.project_timezone as string)
+        : DEFAULT_TIMEZONE;
+      const timezoneOffset = getTimeZoneShortOffset(projectTz);
       const deadlineIso = sp.deadline_at ? new Date(sp.deadline_at).toISOString() : null;
       const rawMembers = (sp.members || []) as RawMemberRow[];
       const rawSubs = (sp.submissions || []) as RawSubmissionRow[];
@@ -341,7 +355,7 @@ async function getCachedWatchPayload(watchId: string) {
           presentationOrder: Number(sub.presentation_order),
           note: sub.note || "",
           submittedAt: subIso,
-          submittedAtGmt6: formatGmt6(subIso),
+          submittedAtGmt6: formatInTimeZone(subIso, projectTz),
           timingStatus: getTimingStatus(subIso, deadlineIso),
           videoUrl: `/api/watch/${sp.watch_id}/stream/${sub.id}`,
         };
@@ -374,11 +388,13 @@ async function getCachedWatchPayload(watchId: string) {
         projectCode: sp.project_code as string,
         projectName: sp.project_name as string,
         projectDescription: (sp.project_description as string) || "",
+        timezone: projectTz,
+        timezoneOffset,
         sprintId: sp.sprint_id as string,
         sprintNumber: Number(sp.sprint_number),
         sprintTitle: sp.title as string,
         deadlineAt: deadlineIso,
-        deadlineAtGmt6: formatGmt6(deadlineIso),
+        deadlineAtGmt6: formatInTimeZone(deadlineIso, projectTz),
         clips,
         transparencyLedger,
         r2KeyMap,

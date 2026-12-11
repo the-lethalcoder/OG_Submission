@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
 import { ensureSchema, getPool } from "@/lib/db";
 import { deleteR2Object } from "@/lib/r2";
-import { formatGmt6 } from "@/lib/time";
+import { DEFAULT_TIMEZONE, formatInTimeZone } from "@/lib/time";
 import { invalidateProjectAndWatchCache } from "@/lib/project-queries";
 
 export async function POST(req: Request) {
@@ -45,7 +45,10 @@ export async function POST(req: Request) {
       await client.query("BEGIN");
 
       const spCheck = await client.query(
-        `SELECT id, watch_id FROM sprints WHERE id = $1 AND project_id = $2`,
+        `SELECT sp.id, sp.watch_id, p.timezone
+         FROM sprints sp
+         JOIN projects p ON p.id = sp.project_id
+         WHERE sp.id = $1 AND sp.project_id = $2`,
         [sprintId, session.projectId]
       );
       if (spCheck.rowCount === 0) {
@@ -53,6 +56,7 @@ export async function POST(req: Request) {
         return NextResponse.json({ error: "Sprint not found." }, { status: 404 });
       }
       const watchId = spCheck.rows[0].watch_id as string;
+      const projectTz = (spCheck.rows[0].timezone as string) || DEFAULT_TIMEZONE;
 
       const existingSub = await client.query(
         `SELECT id, r2_key, presentation_order
@@ -146,7 +150,7 @@ export async function POST(req: Request) {
           submission: {
             id: savedRow.id,
             submittedAt: new Date(savedRow.submitted_at).toISOString(),
-            submittedAtGmt6: formatGmt6(savedRow.submitted_at),
+            submittedAtGmt6: formatInTimeZone(savedRow.submitted_at, projectTz),
             action,
           },
         },

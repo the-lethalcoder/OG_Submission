@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { SessionPayload } from "@/lib/auth";
-import { formatGmt6 } from "@/lib/time";
+import { DEFAULT_TIMEZONE, formatInTimeZone } from "@/lib/time";
 
 export default function TopBar({
   initialSession,
@@ -12,14 +12,24 @@ export default function TopBar({
   initialSession: SessionPayload | null;
 }) {
   const router = useRouter();
+  const [timeZone, setTimeZone] = useState<string>(DEFAULT_TIMEZONE);
   const [clock, setClock] = useState<string>("");
 
   useEffect(() => {
-    const tick = () => setClock(formatGmt6(new Date()));
+    const onTz = (evt: Event) => {
+      const next = (evt as CustomEvent<string>).detail;
+      if (next) setTimeZone(next);
+    };
+    window.addEventListener("og-timezone", onTz);
+    return () => window.removeEventListener("og-timezone", onTz);
+  }, []);
+
+  useEffect(() => {
+    const tick = () => setClock(formatInTimeZone(new Date(), timeZone));
     tick();
     const id = setInterval(tick, 1000);
     return () => clearInterval(id);
-  }, []);
+  }, [timeZone]);
 
   async function handleSignOut() {
     await fetch("/api/auth/logout", { method: "POST" });
@@ -81,9 +91,9 @@ export default function TopBar({
               color: "var(--muted)",
               background: "var(--bg)",
             }}
-            title="Authoritative Bangladesh Standard Time (UTC+6)"
+            title={`Active timezone: ${timeZone}`}
           >
-            {clock || "Loading GMT+6..."}
+            {clock || "Loading clock..."}
           </span>
         </div>
 

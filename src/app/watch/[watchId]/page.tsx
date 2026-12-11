@@ -47,6 +47,8 @@ export default async function WatchPage({
       projectCode={data.projectCode}
       projectName={data.projectName}
       projectDescription={data.projectDescription}
+      timezone={data.timezone}
+      timezoneOffset={data.timezoneOffset}
       sprintTitle={data.sprintTitle}
       deadlineAtGmt6={data.deadlineAtGmt6}
       clips={data.clips}

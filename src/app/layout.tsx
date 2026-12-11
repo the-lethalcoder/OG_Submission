@@ -6,7 +6,7 @@ import TopBar from "@/components/TopBar";
 export const metadata: Metadata = {
   title: "OG_Submission — Sprint Video Submissions",
   description:
-    "Lightweight sprint video submission portal with GMT+6 timing transparency and unified sequential playback.",
+    "Lightweight sprint video submission portal with timezone-accurate timing transparency and unified sequential playback.",
   icons: {
     icon: "/icon.svg",
   },

@@ -25,7 +25,7 @@ export default async function ProjectPage({
           defaultProjectCode={workspace.project.code}
           redirectTo={`/project/${workspace.project.code}`}
           heading={`Sign in to ${workspace.project.name}`}
-          subtitle="Enter your assigned member ID and password to upload videos and view GMT+6 timing transparency."
+          subtitle={`Enter your assigned member ID and password to upload videos and view ${workspace.project.timezoneOffset} timing transparency.`}
         />
       </div>
     );

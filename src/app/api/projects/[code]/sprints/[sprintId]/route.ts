@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
 import { ensureSchema, getPool } from "@/lib/db";
-import { gmt6LocalToIso } from "@/lib/time";
+import { DEFAULT_TIMEZONE, zonedLocalToIso } from "@/lib/time";
 import { invalidateProjectAndWatchCache } from "@/lib/project-queries";
 
 export async function PATCH(
@@ -26,7 +26,10 @@ export async function PATCH(
     const pool = getPool();
 
     const existing = await pool.query(
-      `SELECT id, title, deadline_at, is_public FROM sprints WHERE id = $1 AND project_id = $2`,
+      `SELECT sp.id, sp.title, sp.deadline_at, sp.is_public, p.timezone
+       FROM sprints sp
+       JOIN projects p ON p.id = sp.project_id
+       WHERE sp.id = $1 AND sp.project_id = $2`,
       [sprintId, session.projectId]
     );
     if (existing.rowCount === 0) {
@@ -34,12 +37,13 @@ export async function PATCH(
     }
 
     const current = existing.rows[0];
+    const projectTz = (current.timezone as string) || DEFAULT_TIMEZONE;
     const nextPublic = typeof body.isPublic === "boolean" ? body.isPublic : current.is_public;
     const nextTitle =
       typeof body.title === "string" && body.title.trim() ? body.title.trim() : current.title;
     const nextDeadline =
       "deadlineGmt6" in body
-        ? gmt6LocalToIso(body.deadlineGmt6)
+        ? zonedLocalToIso(body.deadlineGmt6, projectTz)
         : current.deadline_at;
 
     const updated = await pool.query(

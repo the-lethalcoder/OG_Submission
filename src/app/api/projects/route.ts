@@ -7,7 +7,7 @@ import {
   sessionCookieConfig,
   signSession,
 } from "@/lib/auth";
-import { gmt6LocalToIso } from "@/lib/time";
+import { DEFAULT_TIMEZONE, isValidTimeZone, zonedLocalToIso } from "@/lib/time";
 import { invalidateProjectAndWatchCache } from "@/lib/project-queries";
 
 interface MemberInput {
@@ -31,7 +31,9 @@ export async function POST(req: Request) {
     const membersInput = Array.isArray(body.members) ? (body.members as MemberInput[]) : [];
     const sprintCount = Math.min(Math.max(Number(body.sprintCount) || 1, 1), 12);
     const firstSprintTitle = String(body.firstSprintTitle || "Sprint 1").trim() || "Sprint 1";
-    const firstSprintDeadlineIso = gmt6LocalToIso(body.firstSprintDeadlineGmt6);
+    const rawTz = String(body.timezone || DEFAULT_TIMEZONE).trim();
+    const timezone = isValidTimeZone(rawTz) ? rawTz : DEFAULT_TIMEZONE;
+    const firstSprintDeadlineIso = zonedLocalToIso(body.firstSprintDeadlineGmt6, timezone);
 
     if (!projectName) {
       return NextResponse.json({ error: "Project name is required." }, { status: 400 });
@@ -86,10 +88,10 @@ export async function POST(req: Request) {
       }
 
       const projRes = await client.query(
-        `INSERT INTO projects (code, name, description)
-         VALUES ($1, $2, $3)
-         RETURNING id, code, name, description, created_at`,
-        [projectCode, projectName, description]
+        `INSERT INTO projects (code, name, description, timezone)
+         VALUES ($1, $2, $3, $4)
+         RETURNING id, code, name, description, timezone, created_at`,
+        [projectCode, projectName, description, timezone]
       );
       const project = projRes.rows[0];
 

@@ -6,6 +6,7 @@ import {
   invalidateProjectAndWatchCache,
 } from "@/lib/project-queries";
 import { deleteR2Object } from "@/lib/r2";
+import { getTimeZoneShortOffset, isValidTimeZone } from "@/lib/time";
 
 export async function GET(
   _req: Request,
@@ -30,6 +31,68 @@ export async function GET(
     return NextResponse.json({ workspace, currentUser: session });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Failed to load project.";
+    return NextResponse.json({ error: message }, { status: 500 });
+  }
+}
+
+export async function PATCH(
+  req: Request,
+  context: { params: Promise<{ code: string }> }
+) {
+  try {
+    const { code } = await context.params;
+    const normalizedCode = code.toLowerCase();
+    const session = await getSession();
+
+    if (!session || session.projectCode.toLowerCase() !== normalizedCode) {
+      return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
+    }
+    if (session.role !== "manager") {
+      return NextResponse.json(
+        { error: "Only the project manager can change project settings." },
+        { status: 403 }
+      );
+    }
+
+    const body = await req.json();
+    const timezone = String(body.timezone || "").trim();
+    if (!isValidTimeZone(timezone)) {
+      return NextResponse.json(
+        { error: "Invalid IANA timezone identifier." },
+        { status: 400 }
+      );
+    }
+
+    await ensureSchema();
+    const pool = getPool();
+
+    const upd = await pool.query(
+      `UPDATE projects
+       SET timezone = $1
+       WHERE id = $2 AND LOWER(code) = $3
+       RETURNING id, code, timezone`,
+      [timezone, session.projectId, normalizedCode]
+    );
+    if (upd.rowCount === 0) {
+      return NextResponse.json({ error: "Project not found." }, { status: 404 });
+    }
+
+    const spRes = await pool.query(
+      `SELECT watch_id FROM sprints WHERE project_id = $1`,
+      [session.projectId]
+    );
+
+    invalidateProjectAndWatchCache({ projectCode: normalizedCode });
+    for (const row of spRes.rows) {
+      invalidateProjectAndWatchCache({ watchId: row.watch_id as string });
+    }
+
+    return NextResponse.json({
+      timezone,
+      timezoneOffset: getTimeZoneShortOffset(timezone),
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Failed to update project settings.";
     return NextResponse.json({ error: message }, { status: 500 });
   }
 }

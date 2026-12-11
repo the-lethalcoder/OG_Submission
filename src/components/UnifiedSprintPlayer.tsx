@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import type { SubmissionItem, TransparencyRow } from "@/lib/project-queries";
-import { formatDuration } from "@/lib/time";
+import { DEFAULT_TIMEZONE, formatDuration } from "@/lib/time";
 
 interface WatchPresentationProps {
   watchId: string;
@@ -11,6 +11,8 @@ interface WatchPresentationProps {
   projectCode: string;
   projectName: string;
   projectDescription: string;
+  timezone: string;
+  timezoneOffset: string;
   sprintTitle: string;
   deadlineAtGmt6: string;
   clips: SubmissionItem[];
@@ -24,6 +26,8 @@ export default function UnifiedSprintPlayer({
   projectCode,
   projectName,
   projectDescription,
+  timezone,
+  timezoneOffset,
   sprintTitle,
   deadlineAtGmt6,
   clips,
@@ -41,6 +45,13 @@ export default function UnifiedSprintPlayer({
   const [copied, setCopied] = useState(false);
   const [pendingSeekInClip, setPendingSeekInClip] = useState<number | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
+
+  useEffect(() => {
+    window.dispatchEvent(new CustomEvent("og-timezone", { detail: timezone }));
+    return () => {
+      window.dispatchEvent(new CustomEvent("og-timezone", { detail: DEFAULT_TIMEZONE }));
+    };
+  }, [timezone]);
 
   // Store resolved durations (fallback to 60s only before metadata loads if unknown)
   const [durations, setDurations] = useState<Record<string, number>>(() => {
@@ -530,7 +541,7 @@ export default function UnifiedSprintPlayer({
             <div className="hairline-card overflow-hidden">
               <div className="px-4 py-3" style={{ borderBottom: "1px solid var(--border)" }}>
                 <h2 className="text-sm font-semibold text-[#0F172A]">
-                  GMT+6 submission transparency
+                  {timezoneOffset} submission transparency
                 </h2>
               </div>
               <div className="divide-y text-xs" style={{ borderColor: "var(--border)" }}>

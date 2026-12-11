@@ -10,7 +10,13 @@ import type {
   SubmissionItem,
   SubmissionLogEntry,
 } from "@/lib/project-queries";
-import { formatBytes, formatDuration, isoToGmt6LocalInput } from "@/lib/time";
+import {
+  DEFAULT_TIMEZONE,
+  TIMEZONE_OPTIONS,
+  formatBytes,
+  formatDuration,
+  isoToZonedLocalInput,
+} from "@/lib/time";
 
 interface WorkspaceProps {
   initialWorkspace: {
@@ -19,6 +25,8 @@ interface WorkspaceProps {
       code: string;
       name: string;
       description: string;
+      timezone: string;
+      timezoneOffset: string;
       createdAt: string;
       createdAtGmt6: string;
     };
@@ -268,6 +276,18 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deletingProject, setDeletingProject] = useState(false);
   const [deleteErr, setDeleteErr] = useState("");
+  const [updatingTz, setUpdatingTz] = useState(false);
+
+  const tzLabel = workspace.project.timezoneOffset || "GMT+6";
+
+  useEffect(() => {
+    window.dispatchEvent(
+      new CustomEvent("og-timezone", { detail: workspace.project.timezone })
+    );
+    return () => {
+      window.dispatchEvent(new CustomEvent("og-timezone", { detail: DEFAULT_TIMEZONE }));
+    };
+  }, [workspace.project.timezone]);
 
   async function refreshWorkspace() {
     const res = await fetch(`/api/projects/${workspace.project.code}`, { cache: "no-store" });
@@ -527,6 +547,23 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
     setTimeout(() => setCopied(false), 1800);
   }
 
+  async function handleChangeTimezone(nextTimezone: string) {
+    if (!isManager || !nextTimezone) return;
+    setUpdatingTz(true);
+    try {
+      const res = await fetch(`/api/projects/${workspace.project.code}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ timezone: nextTimezone }),
+      });
+      if (res.ok) {
+        await refreshWorkspace();
+      }
+    } finally {
+      setUpdatingTz(false);
+    }
+  }
+
   async function handleDeleteProject() {
     if (!isManager) return;
     setDeleteErr("");
@@ -580,9 +617,33 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
           )}
         </div>
 
-        <div className="text-sm" style={{ color: "var(--muted)" }}>
-          Signed in as <strong className="text-[#0F172A]">{currentUser.displayName}</strong>{" "}
-          <span className="font-mono-tabular">({currentUser.memberCode})</span>
+        <div className="flex flex-col sm:items-end gap-2">
+          <div className="text-sm" style={{ color: "var(--muted)" }}>
+            Signed in as <strong className="text-[#0F172A]">{currentUser.displayName}</strong>{" "}
+            <span className="font-mono-tabular">({currentUser.memberCode})</span>
+          </div>
+          <div className="flex items-center gap-2 text-xs" style={{ color: "var(--muted)" }}>
+            <span>Timezone:</span>
+            {isManager ? (
+              <select
+                aria-label="Project timezone"
+                value={workspace.project.timezone}
+                disabled={updatingTz}
+                onChange={(e) => handleChangeTimezone(e.target.value)}
+                className="field-input text-xs py-1 px-2 w-auto font-mono-tabular"
+              >
+                {TIMEZONE_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <span className="font-mono-tabular text-[#0F172A]">
+                {workspace.project.timezone} ({tzLabel})
+              </span>
+            )}
+          </div>
         </div>
       </section>
 
@@ -670,7 +731,7 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
             />
           </div>
           <div>
-            <label className="field-label">Deadline (GMT+6, optional)</label>
+            <label className="field-label">Deadline ({tzLabel}, optional)</label>
             <input
               type="datetime-local"
               className="field-input font-mono-tabular"
@@ -765,7 +826,7 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
 
             <div className="text-sm space-y-1">
               <div style={{ color: "var(--muted)" }}>
-                Deadline (GMT+6):{" "}
+                Deadline ({tzLabel}):{" "}
                 <span className="font-mono-tabular text-[#0F172A]">
                   {activeSprint.deadlineAtGmt6}
                 </span>
@@ -774,13 +835,15 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
                 <button
                   type="button"
                   onClick={() => {
-                    setDeadlineInput(isoToGmt6LocalInput(activeSprint.deadlineAt));
+                    setDeadlineInput(
+                      isoToZonedLocalInput(activeSprint.deadlineAt, workspace.project.timezone)
+                    );
                     setEditingDeadline(true);
                   }}
                   className="text-xs font-medium cursor-pointer bg-transparent border-0 p-0"
                   style={{ color: "var(--accent)" }}
                 >
-                  Edit GMT+6 deadline
+                  Edit {tzLabel} deadline
                 </button>
               )}
               {isManager && editingDeadline && (
@@ -819,7 +882,7 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
                   Submit your video for {activeSprint.title}
                 </h2>
                 <p className="text-sm mt-1" style={{ color: "var(--muted)" }}>
-                  Your upload timestamp is locked on the server and displayed in GMT+6.
+                  Your upload timestamp is locked on the server and displayed in {tzLabel}.
                 </p>
               </div>
 
@@ -1031,7 +1094,7 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
                 Submission timing transparency ({activeSprint.title})
               </h2>
               <p className="text-sm mt-0.5" style={{ color: "var(--muted)" }}>
-                Live GMT+6 submission status for every project member.
+                Live {tzLabel} submission status for every project member.
               </p>
             </div>
 
@@ -1049,7 +1112,7 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
                     <th className="py-3 px-4">Serial</th>
                     <th className="py-3 px-4">Member</th>
                     <th className="py-3 px-4">Timing status</th>
-                    <th className="py-3 px-4">Submitted at (GMT+6)</th>
+                    <th className="py-3 px-4">Submitted at ({tzLabel})</th>
                     <th className="py-3 px-4">Video file</th>
                   </tr>
                 </thead>
@@ -1293,7 +1356,7 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
 
         <div className="lg:col-span-6 hairline-card p-6 space-y-4">
           <h2 className="text-base font-semibold text-[#0F172A]">
-            Submission audit log (GMT+6)
+            Submission audit log ({tzLabel})
           </h2>
           {workspace.logs.length === 0 ? (
             <p className="text-sm" style={{ color: "var(--muted)" }}>

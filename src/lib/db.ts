@@ -15,6 +15,7 @@ CREATE TABLE IF NOT EXISTS projects (
   code TEXT UNIQUE NOT NULL,
   name TEXT NOT NULL,
   description TEXT NOT NULL DEFAULT '',
+  timezone TEXT NOT NULL DEFAULT 'Asia/Dhaka',
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
@@ -133,6 +134,9 @@ export async function ensureSchema(): Promise<void> {
       if (!check.rows[0]?.tbl) {
         await pool.query(SCHEMA_SQL);
       }
+      await pool.query(
+        `ALTER TABLE projects ADD COLUMN IF NOT EXISTS timezone TEXT NOT NULL DEFAULT 'Asia/Dhaka'`
+      );
     })().catch((err: unknown) => {
       global.__ogSchemaReadyPromise = undefined;
       throw err;

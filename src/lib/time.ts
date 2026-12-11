@@ -1,16 +1,54 @@
-const GMT6_TIMEZONE = "Asia/Dhaka";
+export const DEFAULT_TIMEZONE = "Asia/Dhaka";
 
-/**
- * Formats any ISO/Date timestamp explicitly in GMT+6 (Asia/Dhaka).
- * Example: "2026-12-11 20:05:12 GMT+6"
- */
-export function formatGmt6(input: string | Date | null | undefined): string {
-  if (!input) return "—";
-  const date = input instanceof Date ? input : new Date(input);
-  if (Number.isNaN(date.getTime())) return "—";
+export const TIMEZONE_OPTIONS: Array<{ value: string; label: string }> = [
+  { value: "Asia/Dhaka", label: "Asia/Dhaka (GMT+6)" },
+  { value: "UTC", label: "UTC (GMT+0)" },
+  { value: "Asia/Kolkata", label: "Asia/Kolkata (GMT+5:30)" },
+  { value: "Asia/Karachi", label: "Asia/Karachi (GMT+5)" },
+  { value: "Asia/Bangkok", label: "Asia/Bangkok (GMT+7)" },
+  { value: "Asia/Singapore", label: "Asia/Singapore (GMT+8)" },
+  { value: "Asia/Tokyo", label: "Asia/Tokyo (GMT+9)" },
+  { value: "Asia/Dubai", label: "Asia/Dubai (GMT+4)" },
+  { value: "Europe/London", label: "Europe/London (UK)" },
+  { value: "Europe/Berlin", label: "Europe/Berlin (CET)" },
+  { value: "America/New_York", label: "America/New_York (ET)" },
+  { value: "America/Chicago", label: "America/Chicago (CT)" },
+  { value: "America/Los_Angeles", label: "America/Los_Angeles (PT)" },
+  { value: "Australia/Sydney", label: "Australia/Sydney (AET)" },
+];
 
+export function isValidTimeZone(tz: string): boolean {
+  if (!tz || typeof tz !== "string") return false;
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: tz }).format(new Date());
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function getTimeZoneShortOffset(
+  timeZone: string = DEFAULT_TIMEZONE,
+  date: Date = new Date()
+): string {
+  const safeTz = isValidTimeZone(timeZone) ? timeZone : DEFAULT_TIMEZONE;
+  try {
+    const parts = new Intl.DateTimeFormat("en-US", {
+      timeZone: safeTz,
+      timeZoneName: "shortOffset",
+    }).formatToParts(date);
+    const tzPart = parts.find((p) => p.type === "timeZoneName")?.value;
+    if (tzPart) return tzPart === "GMT" ? "GMT+0" : tzPart;
+  } catch {
+    // Fallback below
+  }
+  return safeTz;
+}
+
+function getZonedParts(date: Date, timeZone: string): Record<string, string> {
+  const safeTz = isValidTimeZone(timeZone) ? timeZone : DEFAULT_TIMEZONE;
   const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: GMT6_TIMEZONE,
+    timeZone: safeTz,
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
@@ -24,46 +62,94 @@ export function formatGmt6(input: string | Date | null | undefined): string {
   for (const part of parts) {
     map[part.type] = part.value;
   }
-  const hour = map.hour === "24" ? "00" : map.hour;
-  return `${map.year}-${map.month}-${map.day} ${hour}:${map.minute}:${map.second} GMT+6`;
+  if (map.hour === "24") map.hour = "00";
+  return map;
 }
 
 /**
- * Converts a GMT+6 datetime-local input value ("YYYY-MM-DDTHH:mm") to an ISO UTC string.
+ * Formats any ISO/Date timestamp in the requested IANA timezone.
+ * Example: "2026-12-11 20:05:12 GMT+6"
  */
-export function gmt6LocalToIso(localValue: string | null | undefined): string | null {
+export function formatInTimeZone(
+  input: string | Date | null | undefined,
+  timeZone: string = DEFAULT_TIMEZONE
+): string {
+  if (!input) return "—";
+  const date = input instanceof Date ? input : new Date(input);
+  if (Number.isNaN(date.getTime())) return "—";
+
+  const safeTz = isValidTimeZone(timeZone) ? timeZone : DEFAULT_TIMEZONE;
+  const map = getZonedParts(date, safeTz);
+  const offsetLabel = getTimeZoneShortOffset(safeTz, date);
+  return `${map.year}-${map.month}-${map.day} ${map.hour}:${map.minute}:${map.second} ${offsetLabel}`;
+}
+
+/**
+ * Converts a datetime-local string ("YYYY-MM-DDTHH:mm") interpreted in `timeZone` to a UTC ISO string.
+ */
+export function zonedLocalToIso(
+  localValue: string | null | undefined,
+  timeZone: string = DEFAULT_TIMEZONE
+): string | null {
   if (!localValue || !localValue.trim()) return null;
-  const trimmed = localValue.trim();
-  const normalized = trimmed.length === 16 ? `${trimmed}:00+06:00` : `${trimmed}+06:00`;
-  const parsed = new Date(normalized);
-  if (Number.isNaN(parsed.getTime())) return null;
-  return parsed.toISOString();
+  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?$/.exec(
+    localValue.trim()
+  );
+  if (!match) return null;
+
+  const [, y, m, d, hh, mm, ss] = match;
+  const targetUtcMs = Date.UTC(
+    Number(y),
+    Number(m) - 1,
+    Number(d),
+    Number(hh),
+    Number(mm),
+    Number(ss || "0")
+  );
+  const safeTz = isValidTimeZone(timeZone) ? timeZone : DEFAULT_TIMEZONE;
+
+  let candidateMs = targetUtcMs;
+  for (let pass = 0; pass < 2; pass += 1) {
+    const p = getZonedParts(new Date(candidateMs), safeTz);
+    const renderedMs = Date.UTC(
+      Number(p.year),
+      Number(p.month) - 1,
+      Number(p.day),
+      Number(p.hour),
+      Number(p.minute),
+      Number(p.second)
+    );
+    candidateMs += targetUtcMs - renderedMs;
+  }
+
+  return new Date(candidateMs).toISOString();
 }
 
 /**
- * Converts an ISO/Date timestamp into "YYYY-MM-DDTHH:mm" in GMT+6 for datetime-local inputs.
+ * Converts an ISO/Date timestamp into "YYYY-MM-DDTHH:mm" in `timeZone` for datetime-local inputs.
  */
-export function isoToGmt6LocalInput(input: string | Date | null | undefined): string {
+export function isoToZonedLocalInput(
+  input: string | Date | null | undefined,
+  timeZone: string = DEFAULT_TIMEZONE
+): string {
   if (!input) return "";
   const date = input instanceof Date ? input : new Date(input);
   if (Number.isNaN(date.getTime())) return "";
 
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: GMT6_TIMEZONE,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  }).formatToParts(date);
+  const map = getZonedParts(date, timeZone);
+  return `${map.year}-${map.month}-${map.day}T${map.hour}:${map.minute}`;
+}
 
-  const map: Record<string, string> = {};
-  for (const part of parts) {
-    map[part.type] = part.value;
-  }
-  const hour = map.hour === "24" ? "00" : map.hour;
-  return `${map.year}-${map.month}-${map.day}T${hour}:${map.minute}`;
+export function formatGmt6(input: string | Date | null | undefined): string {
+  return formatInTimeZone(input, DEFAULT_TIMEZONE);
+}
+
+export function gmt6LocalToIso(localValue: string | null | undefined): string | null {
+  return zonedLocalToIso(localValue, DEFAULT_TIMEZONE);
+}
+
+export function isoToGmt6LocalInput(input: string | Date | null | undefined): string {
+  return isoToZonedLocalInput(input, DEFAULT_TIMEZONE);
 }
 
 /**
