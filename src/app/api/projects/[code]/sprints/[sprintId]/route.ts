@@ -3,6 +3,7 @@ import { getSession } from "@/lib/auth";
 import { ensureSchema, getPool } from "@/lib/db";
 import { DEFAULT_TIMEZONE, zonedLocalToIso } from "@/lib/time";
 import { invalidateProjectAndWatchCache } from "@/lib/project-queries";
+import { parseAllowedSources } from "@/lib/video-links";
 
 export async function PATCH(
   req: Request,
@@ -26,7 +27,7 @@ export async function PATCH(
     const pool = getPool();
 
     const existing = await pool.query(
-      `SELECT sp.id, sp.title, sp.deadline_at, sp.is_public, p.timezone
+      `SELECT sp.id, sp.title, sp.deadline_at, sp.is_public, sp.allowed_sources, sp.lock_after_deadline, p.timezone
        FROM sprints sp
        JOIN projects p ON p.id = sp.project_id
        WHERE sp.id = $1 AND sp.project_id = $2`,
@@ -39,6 +40,13 @@ export async function PATCH(
     const current = existing.rows[0];
     const projectTz = (current.timezone as string) || DEFAULT_TIMEZONE;
     const nextPublic = typeof body.isPublic === "boolean" ? body.isPublic : current.is_public;
+    const nextLock =
+      typeof body.lockAfterDeadline === "boolean"
+        ? body.lockAfterDeadline
+        : current.lock_after_deadline;
+    const nextAllowedSources = Array.isArray(body.allowedSources)
+      ? parseAllowedSources(body.allowedSources.join(",")).join(",")
+      : current.allowed_sources;
     const nextTitle =
       typeof body.title === "string" && body.title.trim() ? body.title.trim() : current.title;
     const nextDeadline =
@@ -48,10 +56,10 @@ export async function PATCH(
 
     const updated = await pool.query(
       `UPDATE sprints
-       SET is_public = $1, title = $2, deadline_at = $3
-       WHERE id = $4 AND project_id = $5
-       RETURNING id, sprint_number, title, deadline_at, watch_id, is_public`,
-      [nextPublic, nextTitle, nextDeadline, sprintId, session.projectId]
+       SET is_public = $1, title = $2, deadline_at = $3, allowed_sources = $4, lock_after_deadline = $5
+       WHERE id = $6 AND project_id = $7
+       RETURNING id, sprint_number, title, deadline_at, watch_id, is_public, allowed_sources, lock_after_deadline`,
+      [nextPublic, nextTitle, nextDeadline, nextAllowedSources, nextLock, sprintId, session.projectId]
     );
 
     invalidateProjectAndWatchCache({

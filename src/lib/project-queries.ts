@@ -8,6 +8,7 @@ import {
   getTimingStatus,
   isValidTimeZone,
 } from "./time";
+import { parseAllowedSources, type SubmissionSourceType } from "./video-links";
 
 export interface MemberSummary {
   id: string;
@@ -24,6 +25,9 @@ export interface SubmissionItem {
   memberCode: string;
   displayName: string;
   role: "manager" | "member";
+  sourceType: SubmissionSourceType;
+  externalUrl: string;
+  externalId: string;
   fileName: string;
   contentType: string;
   fileSizeBytes: number;
@@ -42,6 +46,7 @@ export interface TransparencyRow {
   displayName: string;
   role: "manager" | "member";
   submissionId: string | null;
+  sourceType: SubmissionSourceType | null;
   presentationOrder: number | null;
   fileName: string | null;
   durationSeconds: number | null;
@@ -58,6 +63,8 @@ export interface SprintWorkspaceData {
   deadlineAtGmt6: string;
   watchId: string;
   isPublic: boolean;
+  allowedSources: SubmissionSourceType[];
+  lockAfterDeadline: boolean;
   submissions: SubmissionItem[];
   transparencyLedger: TransparencyRow[];
 }
@@ -68,7 +75,7 @@ export interface SubmissionLogEntry {
   sprintTitle: string;
   memberCode: string;
   displayName: string;
-  action: "uploaded" | "replaced";
+  action: "uploaded" | "replaced" | "deleted";
   fileName: string;
   loggedAt: string;
   loggedAtGmt6: string;
@@ -89,6 +96,8 @@ interface RawSprintRow {
   deadline_at: string | null;
   watch_id: string;
   is_public: boolean;
+  allowed_sources: string;
+  lock_after_deadline: boolean;
 }
 
 interface RawSubmissionRow {
@@ -98,6 +107,9 @@ interface RawSubmissionRow {
   member_code: string;
   display_name: string;
   role: "manager" | "member";
+  source_type: SubmissionSourceType;
+  external_url: string;
+  external_id: string;
   r2_key: string;
   file_name: string;
   content_type: string;
@@ -114,7 +126,7 @@ interface RawLogRow {
   sprint_title: string;
   member_code: string;
   display_name: string;
-  action: "uploaded" | "replaced";
+  action: "uploaded" | "replaced" | "deleted";
   file_name: string;
   logged_at: string;
 }
@@ -144,13 +156,14 @@ export async function getProjectWorkspace(projectCode: string) {
            ) AS members,
            COALESCE(
              (SELECT json_agg(sp ORDER BY sp.sprint_number ASC)
-              FROM (SELECT id, sprint_number, title, deadline_at, watch_id, is_public FROM sprints WHERE project_id = p.id) sp),
+              FROM (SELECT id, sprint_number, title, deadline_at, watch_id, is_public, allowed_sources, lock_after_deadline FROM sprints WHERE project_id = p.id) sp),
              '[]'::json
            ) AS sprints,
            COALESCE(
              (SELECT json_agg(sub ORDER BY sub.presentation_order ASC, sub.submitted_at ASC)
               FROM (
                 SELECT s.id, s.sprint_id, s.member_id, m.member_code, m.display_name, m.role,
+                       s.source_type, s.external_url, s.external_id,
                        s.r2_key, s.file_name, s.content_type, s.file_size_bytes, s.duration_seconds,
                        s.presentation_order, s.note, s.submitted_at
                 FROM submissions s
@@ -170,7 +183,7 @@ export async function getProjectWorkspace(projectCode: string) {
                 JOIN sprints sp ON sp.id = l.sprint_id
                 WHERE sp.project_id = p.id
                 ORDER BY l.logged_at DESC
-                LIMIT 50
+                LIMIT 200
               ) lg),
              '[]'::json
            ) AS logs
@@ -210,6 +223,9 @@ export async function getProjectWorkspace(projectCode: string) {
               memberCode: sub.member_code,
               displayName: sub.display_name,
               role: sub.role,
+              sourceType: sub.source_type || "r2",
+              externalUrl: sub.external_url || "",
+              externalId: sub.external_id || "",
               fileName: sub.file_name,
               contentType: sub.content_type,
               fileSizeBytes: Number(sub.file_size_bytes),
@@ -232,6 +248,7 @@ export async function getProjectWorkspace(projectCode: string) {
             displayName: m.displayName,
             role: m.role,
             submissionId: sub?.id ?? null,
+            sourceType: sub?.sourceType ?? null,
             presentationOrder: sub?.presentationOrder ?? null,
             fileName: sub?.fileName ?? null,
             durationSeconds: sub?.durationSeconds ?? null,
@@ -251,6 +268,8 @@ export async function getProjectWorkspace(projectCode: string) {
           deadlineAtGmt6: formatInTimeZone(deadlineIso, projectTz),
           watchId: sp.watch_id,
           isPublic: Boolean(sp.is_public),
+          allowedSources: parseAllowedSources(sp.allowed_sources),
+          lockAfterDeadline: Boolean(sp.lock_after_deadline),
           submissions: sprintSubs,
           transparencyLedger,
         };
@@ -318,6 +337,7 @@ async function getCachedWatchPayload(watchId: string) {
              (SELECT json_agg(sub ORDER BY sub.presentation_order ASC, sub.submitted_at ASC)
               FROM (
                 SELECT s.id, s.sprint_id, s.member_id, m.member_code, m.display_name, m.role,
+                       s.source_type, s.external_url, s.external_id,
                        s.r2_key, s.file_name, s.content_type, s.file_size_bytes, s.duration_seconds,
                        s.presentation_order, s.note, s.submitted_at
                 FROM submissions s
@@ -345,7 +365,10 @@ async function getCachedWatchPayload(watchId: string) {
       const r2KeyMap: Record<string, string> = {};
       const clips: SubmissionItem[] = rawSubs.map((sub) => {
         const subIso = new Date(sub.submitted_at).toISOString();
-        r2KeyMap[sub.id] = sub.r2_key;
+        const sourceType = sub.source_type || "r2";
+        if (sourceType === "r2" && sub.r2_key) {
+          r2KeyMap[sub.id] = sub.r2_key;
+        }
         return {
           id: sub.id,
           sprintId: sub.sprint_id,
@@ -353,6 +376,9 @@ async function getCachedWatchPayload(watchId: string) {
           memberCode: sub.member_code,
           displayName: sub.display_name,
           role: sub.role,
+          sourceType,
+          externalUrl: sub.external_url || "",
+          externalId: sub.external_id || "",
           fileName: sub.file_name,
           contentType: sub.content_type,
           fileSizeBytes: Number(sub.file_size_bytes),
@@ -363,7 +389,10 @@ async function getCachedWatchPayload(watchId: string) {
           submittedAt: subIso,
           submittedAtGmt6: formatInTimeZone(subIso, projectTz),
           timingStatus: getTimingStatus(subIso, deadlineIso),
-          videoUrl: `/api/watch/${sp.watch_id}/stream/${sub.id}`,
+          videoUrl:
+            sourceType === "r2"
+              ? `/api/watch/${sp.watch_id}/stream/${sub.id}`
+              : sub.external_url || "",
         };
       });
 
@@ -376,6 +405,7 @@ async function getCachedWatchPayload(watchId: string) {
           displayName: m.display_name,
           role: m.role,
           submissionId: clip?.id ?? null,
+          sourceType: clip?.sourceType ?? null,
           presentationOrder: clip?.presentationOrder ?? null,
           fileName: clip?.fileName ?? null,
           durationSeconds: clip?.durationSeconds ?? null,

@@ -5,6 +5,7 @@ import { ensureSchema, getPool } from "@/lib/db";
 import { MAX_OVERALL_STORAGE_BYTES } from "@/lib/quota";
 import { createUploadPresignedUrl, initMultipartUpload } from "@/lib/r2";
 import { formatBytes } from "@/lib/time";
+import { parseAllowedSources } from "@/lib/video-links";
 
 const MULTIPART_THRESHOLD_BYTES = 50 * 1024 * 1024; // >50 MB uses S3 Multipart Upload
 const DEFAULT_PART_SIZE_BYTES = 25 * 1024 * 1024; // 25 MB per S3 part
@@ -43,19 +44,49 @@ export async function POST(req: Request) {
 
     const checkRes = await pool.query(
       `SELECT
-         (SELECT sprint_number FROM sprints WHERE id = $1 AND project_id = $2) AS sprint_number,
+         sp.sprint_number,
+         sp.allowed_sources,
+         sp.lock_after_deadline,
+         sp.deadline_at,
+         EXISTS(SELECT 1 FROM submissions WHERE sprint_id = $1 AND member_id = $3) AS has_existing,
          COALESCE(
            (SELECT SUM(file_size_bytes)
-            FROM submissions
-            WHERE NOT (sprint_id = $1 AND member_id = $3)),
+            FROM submissions),
            0
-         )::bigint AS other_bytes`,
+         )::bigint AS other_bytes
+       FROM sprints sp
+       WHERE sp.id = $1 AND sp.project_id = $2`,
       [sprintId, session.projectId, session.memberId]
     );
 
-    const sprintNumber = checkRes.rows[0]?.sprint_number;
-    if (sprintNumber === null || sprintNumber === undefined) {
+    if (checkRes.rowCount === 0) {
       return NextResponse.json({ error: "Sprint not found in your project." }, { status: 404 });
+    }
+
+    const spRow = checkRes.rows[0];
+    if (spRow.has_existing) {
+      return NextResponse.json(
+        { error: "You already have a submission for this sprint. Delete it first before uploading another." },
+        { status: 409 }
+      );
+    }
+    const sprintNumber = spRow.sprint_number;
+    const allowedSources = parseAllowedSources(spRow.allowed_sources);
+    if (!allowedSources.includes("r2")) {
+      return NextResponse.json(
+        { error: "Direct R2 file upload is disabled for this sprint by the project manager." },
+        { status: 403 }
+      );
+    }
+    if (
+      spRow.lock_after_deadline &&
+      spRow.deadline_at &&
+      Date.now() > new Date(spRow.deadline_at).getTime()
+    ) {
+      return NextResponse.json(
+        { error: "Sprint deadline has passed and uploads are locked by the project manager." },
+        { status: 403 }
+      );
     }
 
     const otherBytes = Number(checkRes.rows[0].other_bytes) || 0;

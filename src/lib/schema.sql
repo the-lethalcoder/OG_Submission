@@ -11,6 +11,13 @@ CREATE TABLE IF NOT EXISTS projects (
 );
 
 ALTER TABLE projects ADD COLUMN IF NOT EXISTS timezone TEXT NOT NULL DEFAULT 'Asia/Dhaka';
+ALTER TABLE sprints ADD COLUMN IF NOT EXISTS allowed_sources TEXT NOT NULL DEFAULT 'r2,youtube,drive';
+ALTER TABLE sprints ADD COLUMN IF NOT EXISTS lock_after_deadline BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE submissions ADD COLUMN IF NOT EXISTS source_type TEXT NOT NULL DEFAULT 'r2';
+ALTER TABLE submissions ADD COLUMN IF NOT EXISTS external_url TEXT NOT NULL DEFAULT '';
+ALTER TABLE submissions ADD COLUMN IF NOT EXISTS external_id TEXT NOT NULL DEFAULT '';
+ALTER TABLE submission_logs DROP CONSTRAINT IF EXISTS submission_logs_action_check;
+ALTER TABLE submission_logs ADD CONSTRAINT submission_logs_action_check CHECK (action IN ('uploaded', 'replaced', 'deleted'));
 
 CREATE TABLE IF NOT EXISTS members (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -31,6 +38,8 @@ CREATE TABLE IF NOT EXISTS sprints (
   deadline_at TIMESTAMPTZ NULL,
   watch_id TEXT UNIQUE NOT NULL,
   is_public BOOLEAN NOT NULL DEFAULT TRUE,
+  allowed_sources TEXT NOT NULL DEFAULT 'r2,youtube,drive',
+  lock_after_deadline BOOLEAN NOT NULL DEFAULT FALSE,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   UNIQUE (project_id, sprint_number)
 );
@@ -39,7 +48,10 @@ CREATE TABLE IF NOT EXISTS submissions (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   sprint_id UUID NOT NULL REFERENCES sprints(id) ON DELETE CASCADE,
   member_id UUID NOT NULL REFERENCES members(id) ON DELETE CASCADE,
-  r2_key TEXT NOT NULL,
+  r2_key TEXT NOT NULL DEFAULT '',
+  source_type TEXT NOT NULL DEFAULT 'r2' CHECK (source_type IN ('r2', 'youtube', 'drive')),
+  external_url TEXT NOT NULL DEFAULT '',
+  external_id TEXT NOT NULL DEFAULT '',
   file_name TEXT NOT NULL,
   content_type TEXT NOT NULL DEFAULT 'video/mp4',
   file_size_bytes BIGINT NOT NULL DEFAULT 0,
@@ -55,7 +67,7 @@ CREATE TABLE IF NOT EXISTS submission_logs (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   sprint_id UUID NOT NULL REFERENCES sprints(id) ON DELETE CASCADE,
   member_id UUID NOT NULL REFERENCES members(id) ON DELETE CASCADE,
-  action TEXT NOT NULL CHECK (action IN ('uploaded', 'replaced')),
+  action TEXT NOT NULL CHECK (action IN ('uploaded', 'replaced', 'deleted')),
   file_name TEXT NOT NULL,
   logged_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );

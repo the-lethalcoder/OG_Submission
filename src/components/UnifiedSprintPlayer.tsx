@@ -5,6 +5,37 @@ import Link from "next/link";
 import type { SubmissionItem, TransparencyRow } from "@/lib/project-queries";
 import { DEFAULT_TIMEZONE, formatDuration } from "@/lib/time";
 
+interface YTPlayerInstance {
+  destroy: () => void;
+  playVideo: () => void;
+  pauseVideo: () => void;
+  seekTo: (seconds: number, allowSeekAhead: boolean) => void;
+  getCurrentTime: () => number;
+  getDuration: () => number;
+  mute: () => void;
+  unMute: () => void;
+  setPlaybackRate: (rate: number) => void;
+}
+
+declare global {
+  interface Window {
+    YT?: {
+      Player: new (
+        el: HTMLElement | string,
+        opts: {
+          videoId: string;
+          playerVars?: Record<string, number | string>;
+          events?: {
+            onReady?: (e: { target: YTPlayerInstance }) => void;
+            onStateChange?: (e: { data: number; target: YTPlayerInstance }) => void;
+          };
+        }
+      ) => YTPlayerInstance;
+    };
+    onYouTubeIframeAPIReady?: () => void;
+  }
+}
+
 interface WatchPresentationProps {
   watchId: string;
   isPublic: boolean;
@@ -35,6 +66,8 @@ export default function UnifiedSprintPlayer({
   isMemberViewer,
 }: WatchPresentationProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const ytContainerRef = useRef<HTMLDivElement | null>(null);
+  const ytPlayerRef = useRef<YTPlayerInstance | null>(null);
   const playerContainerRef = useRef<HTMLDivElement | null>(null);
 
   const [currentIndex, setCurrentIndex] = useState(0);
@@ -83,13 +116,116 @@ export default function UnifiedSprintPlayer({
     return seg.start + clipTime;
   }, [segmentStats, currentIndex, clipTime]);
 
-  // Apply playback rate when clip changes
+  // Apply playback rate & mute when clip changes for R2 or YouTube
   useEffect(() => {
     if (videoRef.current) {
       videoRef.current.playbackRate = playbackRate;
       videoRef.current.muted = muted;
     }
+    if (ytPlayerRef.current) {
+      try {
+        ytPlayerRef.current.setPlaybackRate(playbackRate);
+        if (muted) ytPlayerRef.current.mute();
+        else ytPlayerRef.current.unMute();
+      } catch {
+        // Ignore until player ready
+      }
+    }
   }, [currentIndex, playbackRate, muted]);
+
+  // Mount / tear down YouTube IFrame API player whenever activeClip is YouTube
+  useEffect(() => {
+    if (!activeClip || activeClip.sourceType !== "youtube" || !activeClip.externalId) {
+      if (ytPlayerRef.current) {
+        ytPlayerRef.current.destroy();
+        ytPlayerRef.current = null;
+      }
+      return;
+    }
+
+    let cancelled = false;
+    let pollId: ReturnType<typeof setInterval> | null = null;
+
+    const mountPlayer = () => {
+      if (cancelled || !ytContainerRef.current || !window.YT?.Player) return;
+      ytContainerRef.current.innerHTML = "";
+      const targetDiv = document.createElement("div");
+      ytContainerRef.current.appendChild(targetDiv);
+
+      ytPlayerRef.current = new window.YT.Player(targetDiv, {
+        videoId: activeClip.externalId,
+        playerVars: {
+          autoplay: isPlaying ? 1 : 0,
+          rel: 0,
+          modestbranding: 1,
+          playsinline: 1,
+        },
+        events: {
+          onReady: (e) => {
+            if (cancelled) return;
+            const dur = e.target.getDuration();
+            if (dur > 0) {
+              setDurations((prev) =>
+                prev[activeClip.id] === dur ? prev : { ...prev, [activeClip.id]: dur }
+              );
+            }
+            if (pendingSeekInClip !== null) {
+              e.target.seekTo(pendingSeekInClip, true);
+              setPendingSeekInClip(null);
+            }
+            if (muted) e.target.mute();
+            e.target.setPlaybackRate(playbackRate);
+            if (isPlaying) e.target.playVideo();
+
+            pollId = setInterval(() => {
+              if (!ytPlayerRef.current) return;
+              try {
+                const t = ytPlayerRef.current.getCurrentTime();
+                if (Number.isFinite(t)) setClipTime(t);
+              } catch {
+                // Ignore
+              }
+            }, 400);
+          },
+          onStateChange: (e) => {
+            if (cancelled) return;
+            if (e.data === 1) setIsPlaying(true);
+            else if (e.data === 2) setIsPlaying(false);
+            else if (e.data === 0) handleClipEnded();
+          },
+        },
+      });
+    };
+
+    if (window.YT?.Player) {
+      mountPlayer();
+    } else {
+      const prevCb = window.onYouTubeIframeAPIReady;
+      window.onYouTubeIframeAPIReady = () => {
+        if (prevCb) prevCb();
+        mountPlayer();
+      };
+      if (!document.querySelector('script[src="https://www.youtube.com/iframe_api"]')) {
+        const tag = document.createElement("script");
+        tag.src = "https://www.youtube.com/iframe_api";
+        document.head.appendChild(tag);
+      }
+    }
+
+    return () => {
+      cancelled = true;
+      if (pollId) clearInterval(pollId);
+      if (ytPlayerRef.current) {
+        try {
+          ytPlayerRef.current.destroy();
+        } catch {
+          // Ignore
+        }
+        ytPlayerRef.current = null;
+      }
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeClip?.id]);
 
   function selectClip(index: number, autoPlay = true, seekOffset: number | null = null) {
     if (index < 0 || index >= clips.length) return;
@@ -126,6 +262,16 @@ export default function UnifiedSprintPlayer({
   }
 
   function togglePlayPause() {
+    if (activeClip?.sourceType === "youtube" && ytPlayerRef.current) {
+      if (isPlaying) {
+        ytPlayerRef.current.pauseVideo();
+        setIsPlaying(false);
+      } else {
+        ytPlayerRef.current.playVideo();
+        setIsPlaying(true);
+      }
+      return;
+    }
     const vid = videoRef.current;
     if (!vid) return;
     if (vid.paused) {
@@ -144,9 +290,14 @@ export default function UnifiedSprintPlayer({
     const seg = segmentStats.items[idx];
     const offset = Math.max(0, globalSec - seg.start);
 
-    if (idx === currentIndex && videoRef.current) {
-      videoRef.current.currentTime = offset;
-      setClipTime(offset);
+    if (idx === currentIndex) {
+      if (activeClip?.sourceType === "youtube" && ytPlayerRef.current) {
+        ytPlayerRef.current.seekTo(offset, true);
+        setClipTime(offset);
+      } else if (videoRef.current) {
+        videoRef.current.currentTime = offset;
+        setClipTime(offset);
+      }
     } else {
       selectClip(idx, isPlaying, offset);
     }
@@ -305,7 +456,21 @@ export default function UnifiedSprintPlayer({
                     : "relative aspect-video bg-black flex items-center justify-center"
                 }
               >
-                {activeClip?.videoUrl ? (
+                {activeClip?.sourceType === "youtube" && activeClip.externalId ? (
+                  <div
+                    ref={ytContainerRef}
+                    className="w-full h-full [&>div]:w-full [&>div]:h-full [&_iframe]:w-full [&_iframe]:h-full"
+                  />
+                ) : activeClip?.sourceType === "drive" && activeClip.externalId ? (
+                  <iframe
+                    key={activeClip.id}
+                    src={`https://drive.google.com/file/d/${activeClip.externalId}/preview`}
+                    className="w-full h-full border-0"
+                    allow="autoplay; fullscreen"
+                    allowFullScreen
+                    title={`${activeClip.displayName} sprint video`}
+                  />
+                ) : activeClip?.videoUrl ? (
                   <video
                     key={activeClip.id}
                     ref={videoRef}
@@ -522,7 +687,7 @@ export default function UnifiedSprintPlayer({
                             className="text-xs font-mono-tabular truncate"
                             style={{ color: "var(--muted)" }}
                           >
-                            {clip.submittedAtGmt6}
+                            [{clip.sourceType.toUpperCase()}] {clip.submittedAtGmt6}
                           </div>
                         </div>
                       </div>
@@ -530,7 +695,9 @@ export default function UnifiedSprintPlayer({
                         className="text-xs font-mono-tabular shrink-0"
                         style={{ color: "var(--muted)" }}
                       >
-                        {formatDuration(durations[clip.id] ?? clip.durationSeconds)}
+                        {(durations[clip.id] ?? clip.durationSeconds)
+                          ? formatDuration(durations[clip.id] ?? clip.durationSeconds)
+                          : "—"}
                       </span>
                     </button>
                   );

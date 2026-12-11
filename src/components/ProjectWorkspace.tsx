@@ -17,6 +17,7 @@ import {
   formatDuration,
   isoToZonedLocalInput,
 } from "@/lib/time";
+import { parseDurationInput, type SubmissionSourceType } from "@/lib/video-links";
 
 interface WorkspaceProps {
   initialWorkspace: {
@@ -237,12 +238,26 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
   }, [activeSprint]);
 
   // Upload state
+  const [sourceType, setSourceType] = useState<SubmissionSourceType>(
+    initialWorkspace.sprints[0]?.allowedSources[0] ?? "r2"
+  );
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [externalUrl, setExternalUrl] = useState("");
+  const [externalTitle, setExternalTitle] = useState("");
+  const [externalDuration, setExternalDuration] = useState("");
   const [note, setNote] = useState("");
   const [uploadPct, setUploadPct] = useState<number | null>(null);
   const [uploadMsg, setUploadMsg] = useState("");
   const [uploadErr, setUploadErr] = useState("");
   const [uploading, setUploading] = useState(false);
+  const [deletingSubId, setDeletingSubId] = useState<string | null>(null);
+  const [updatingSprintRules, setUpdatingSprintRules] = useState(false);
+
+  useEffect(() => {
+    if (activeSprint && !activeSprint.allowedSources.includes(sourceType)) {
+      setSourceType(activeSprint.allowedSources[0] ?? "r2");
+    }
+  }, [activeSprint, sourceType]);
 
   // Share link copy state
   const [copied, setCopied] = useState(false);
@@ -282,6 +297,10 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
   const [deleteErr, setDeleteErr] = useState("");
   const [updatingTz, setUpdatingTz] = useState(false);
 
+  // Audit log pagination state
+  const [logPage, setLogPage] = useState(1);
+  const [logPageSize, setLogPageSize] = useState(5);
+
   const tzLabel = workspace.project.timezoneOffset || "GMT+6";
 
   useEffect(() => {
@@ -304,69 +323,90 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
 
   async function handleUpload(e: React.FormEvent) {
     e.preventDefault();
-    if (!activeSprint || !selectedFile) return;
+    if (!activeSprint) return;
+    if (sourceType === "r2" && !selectedFile) return;
+    if ((sourceType === "youtube" || sourceType === "drive") && !externalUrl.trim()) return;
 
     setUploadErr("");
     setUploadMsg("");
     setUploading(true);
-    setUploadPct(0);
+    setUploadPct(sourceType === "r2" ? 0 : null);
 
     try {
-      const durationSeconds = await readVideoDuration(selectedFile);
-      const contentType = selectedFile.type || "video/mp4";
+      let payload: Record<string, unknown>;
 
-      const presignRes = await fetch("/api/uploads/presign", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          sprintId: activeSprint.id,
-          fileName: selectedFile.name,
-          contentType,
-          fileSizeBytes: selectedFile.size,
-        }),
-      });
-      const presignData = await presignRes.json();
-      if (!presignRes.ok) {
-        throw new Error(presignData.error || "Could not prepare upload URL.");
-      }
+      if (sourceType === "r2" && selectedFile) {
+        const durationSeconds = await readVideoDuration(selectedFile);
+        const contentType = selectedFile.type || "video/mp4";
 
-      if (presignData.mode === "multipart") {
-        await uploadMultipartToR2({
-          file: selectedFile,
-          r2Key: presignData.r2Key,
-          uploadId: presignData.uploadId,
-          partSize: presignData.partSize,
-          partUrls: presignData.partUrls,
-          onProgress: setUploadPct,
+        const presignRes = await fetch("/api/uploads/presign", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            sprintId: activeSprint.id,
+            fileName: selectedFile.name,
+            contentType,
+            fileSizeBytes: selectedFile.size,
+          }),
         });
-      } else {
-        await putBlobWithProgress(presignData.uploadUrl, selectedFile, contentType, (loaded) => {
-          setUploadPct(Math.round((loaded / selectedFile.size) * 100));
-        });
-      }
+        const presignData = await presignRes.json();
+        if (!presignRes.ok) {
+          throw new Error(presignData.error || "Could not prepare upload URL.");
+        }
 
-      const saveRes = await fetch("/api/submissions", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
+        if (presignData.mode === "multipart") {
+          await uploadMultipartToR2({
+            file: selectedFile,
+            r2Key: presignData.r2Key,
+            uploadId: presignData.uploadId,
+            partSize: presignData.partSize,
+            partUrls: presignData.partUrls,
+            onProgress: setUploadPct,
+          });
+        } else {
+          await putBlobWithProgress(presignData.uploadUrl, selectedFile, contentType, (loaded) => {
+            setUploadPct(Math.round((loaded / selectedFile.size) * 100));
+          });
+        }
+
+        payload = {
           sprintId: activeSprint.id,
+          sourceType: "r2",
           r2Key: presignData.r2Key,
           fileName: selectedFile.name,
           contentType,
           fileSizeBytes: selectedFile.size,
           durationSeconds,
           note,
-        }),
+        };
+      } else {
+        payload = {
+          sprintId: activeSprint.id,
+          sourceType,
+          externalUrl: externalUrl.trim(),
+          fileName: externalTitle.trim() || undefined,
+          durationSeconds: parseDurationInput(externalDuration),
+          note,
+        };
+      }
+
+      const saveRes = await fetch("/api/submissions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
       });
       const saveData = await saveRes.json();
       if (!saveRes.ok) {
-        throw new Error(saveData.error || "Failed to save submission metadata.");
+        throw new Error(saveData.error || "Failed to save submission.");
       }
 
       setUploadMsg(
         `Submitted at ${saveData.submission.submittedAtGmt6} (${saveData.submission.action}).`
       );
       setSelectedFile(null);
+      setExternalUrl("");
+      setExternalTitle("");
+      setExternalDuration("");
       setNote("");
       setUploadPct(null);
       await refreshWorkspace();
@@ -551,6 +591,67 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
     setTimeout(() => setCopied(false), 1800);
   }
 
+  async function handleToggleSource(target: SubmissionSourceType) {
+    if (!activeSprint || !isManager) return;
+    const exists = activeSprint.allowedSources.includes(target);
+    const next = exists
+      ? activeSprint.allowedSources.filter((s) => s !== target)
+      : [...activeSprint.allowedSources, target];
+    if (next.length === 0) return; // Require at least one source enabled
+
+    setUpdatingSprintRules(true);
+    try {
+      const res = await fetch(
+        `/api/projects/${workspace.project.code}/sprints/${activeSprint.id}`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ allowedSources: next }),
+        }
+      );
+      if (res.ok) await refreshWorkspace();
+    } finally {
+      setUpdatingSprintRules(false);
+    }
+  }
+
+  async function handleToggleLockAfterDeadline() {
+    if (!activeSprint || !isManager) return;
+    setUpdatingSprintRules(true);
+    try {
+      const res = await fetch(
+        `/api/projects/${workspace.project.code}/sprints/${activeSprint.id}`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ lockAfterDeadline: !activeSprint.lockAfterDeadline }),
+        }
+      );
+      if (res.ok) await refreshWorkspace();
+    } finally {
+      setUpdatingSprintRules(false);
+    }
+  }
+
+  async function handleDeleteSubmission(submissionId: string, label: string) {
+    if (!window.confirm(`Delete "${label}" from ${activeSprint?.title ?? "this sprint"}?`)) {
+      return;
+    }
+    setDeletingSubId(submissionId);
+    setUploadErr("");
+    try {
+      const res = await fetch(`/api/submissions/${submissionId}`, { method: "DELETE" });
+      const data = await res.json();
+      if (!res.ok) {
+        setUploadErr(data.error || "Could not delete video.");
+        return;
+      }
+      await refreshWorkspace();
+    } finally {
+      setDeletingSubId(null);
+    }
+  }
+
   async function handleChangeTimezone(nextTimezone: string) {
     if (!isManager || !nextTimezone) return;
     setUpdatingTz(true);
@@ -593,6 +694,11 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
   const mySubmission = activeSprint?.submissions.find(
     (s) => s.memberId === currentUser.memberId
   );
+
+  const isDeadlinePassed = Boolean(
+    activeSprint?.deadlineAt && Date.now() > new Date(activeSprint.deadlineAt).getTime()
+  );
+  const isSprintLocked = Boolean(activeSprint?.lockAfterDeadline && isDeadlinePassed);
 
   return (
     <div className="max-w-[1140px] mx-auto px-4 sm:px-6 py-8 space-y-8">
@@ -814,7 +920,7 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
                 <button
                   type="button"
                   onClick={copyWatchLink}
-                  className="btn-secondary text-xs py-1 px-2.5"
+                  className="btn-secondary text-xs py-1.5 px-3"
                 >
                   {copied ? "Copied" : "Copy URL"}
                 </button>
@@ -829,7 +935,7 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
                     type="button"
                     disabled={togglingVis}
                     onClick={toggleVisibility}
-                    className="btn-secondary text-xs py-1 px-2.5"
+                    className="btn-secondary text-xs py-1.5 px-3"
                   >
                     {togglingVis
                       ? "Updating..."
@@ -887,6 +993,60 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
                   </button>
                 </form>
               )}
+
+              <div className="pt-2 flex flex-wrap items-center gap-2 text-xs">
+                <span
+                  className="px-2 py-0.5 rounded-full border font-medium"
+                  style={
+                    activeSprint.lockAfterDeadline
+                      ? { color: "var(--warn)", background: "var(--warn-bg)", borderColor: "#fecaca" }
+                      : { color: "var(--muted)", background: "var(--bg)", borderColor: "var(--border)" }
+                  }
+                >
+                  {activeSprint.lockAfterDeadline
+                    ? "Hard lock after deadline"
+                    : "Late uploads allowed (flagged)"}
+                </span>
+                {isManager && (
+                  <button
+                    type="button"
+                    disabled={updatingSprintRules}
+                    onClick={handleToggleLockAfterDeadline}
+                    className="btn-secondary text-xs py-1 px-2.5"
+                  >
+                    {activeSprint.lockAfterDeadline ? "Allow late uploads" : "Enable hard lock"}
+                  </button>
+                )}
+              </div>
+
+              {isManager && (
+                <div className="pt-2 flex flex-wrap items-center gap-3 text-xs">
+                  <span style={{ color: "var(--muted)" }}>Allowed uploads:</span>
+                  {(
+                    [
+                      { id: "r2", label: "R2 Bucket" },
+                      { id: "youtube", label: "YouTube" },
+                      { id: "drive", label: "Google Drive" },
+                    ] as const
+                  ).map((opt) => {
+                    const checked = activeSprint.allowedSources.includes(opt.id);
+                    return (
+                      <label
+                        key={opt.id}
+                        className="inline-flex items-center gap-1.5 cursor-pointer text-[#0F172A]"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          disabled={updatingSprintRules}
+                          onChange={() => handleToggleSource(opt.id)}
+                        />
+                        <span>{opt.label}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           </section>
 
@@ -899,26 +1059,39 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
                   Submit your video for {activeSprint.title}
                 </h2>
                 <p className="text-sm mt-1" style={{ color: "var(--muted)" }}>
-                  Your upload timestamp is locked on the server and displayed in {tzLabel}.
+                  Your submission timestamp is locked on the server and displayed in {tzLabel}.
                 </p>
               </div>
 
               {mySubmission && (
                 <div
-                  className="text-xs p-3 rounded-md border space-y-1"
+                  className="text-xs p-3.5 rounded-md border flex items-center justify-between gap-3"
                   style={{
                     borderColor: "#bbf7d0",
                     background: "var(--ok-bg)",
                     color: "var(--ok)",
                   }}
                 >
-                  <div className="font-semibold">
-                    Current submission: {mySubmission.fileName} (
-                    {formatDuration(mySubmission.durationSeconds)})
+                  <div className="space-y-1 min-w-0">
+                    <div className="font-semibold break-all">
+                      Current ({mySubmission.sourceType.toUpperCase()}): {mySubmission.fileName}
+                      {mySubmission.durationSeconds ? ` (${formatDuration(mySubmission.durationSeconds)})` : ""}
+                    </div>
+                    <div className="font-mono-tabular">
+                      Submitted at {mySubmission.submittedAtGmt6}
+                    </div>
                   </div>
-                  <div className="font-mono-tabular">
-                    Submitted at {mySubmission.submittedAtGmt6}
-                  </div>
+                  {(!isSprintLocked || isManager) && (
+                    <button
+                      type="button"
+                      disabled={deletingSubId === mySubmission.id}
+                      onClick={() => handleDeleteSubmission(mySubmission.id, mySubmission.fileName)}
+                      className="btn-secondary text-xs py-1 px-2 shrink-0"
+                      style={{ color: "var(--warn)", borderColor: "#fecaca" }}
+                    >
+                      {deletingSubId === mySubmission.id ? "Deleting..." : "Delete"}
+                    </button>
+                  )}
                 </div>
               )}
 
@@ -948,64 +1121,181 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
                 </div>
               )}
 
-              <div>
-                <label className="field-label" htmlFor="video-file-input">
-                  Select sprint video (MP4, WebM, MOV)
-                </label>
-                <input
-                  id="video-file-input"
-                  type="file"
-                  accept="video/*"
-                  className="field-input"
-                  onChange={(e) => setSelectedFile(e.target.files?.[0] ?? null)}
-                  required
-                />
-                {selectedFile && (
-                  <p className="text-xs mt-1 font-mono-tabular" style={{ color: "var(--muted)" }}>
-                    {selectedFile.name} ({formatBytes(selectedFile.size)})
-                  </p>
-                )}
-              </div>
+              {isSprintLocked ? (
+                <div
+                  className="text-sm p-4 rounded-lg border font-medium"
+                  style={{
+                    color: "var(--warn)",
+                    background: "var(--warn-bg)",
+                    borderColor: "#fecaca",
+                  }}
+                >
+                  Submissions are locked because the {activeSprint.title} deadline ({activeSprint.deadlineAtGmt6}) has passed.
+                </div>
+              ) : mySubmission ? (
+                <div
+                  className="text-sm p-4 rounded-lg border"
+                  style={{
+                    borderColor: "var(--border)",
+                    background: "var(--bg)",
+                    color: "var(--muted)",
+                  }}
+                >
+                  You already submitted a video for {activeSprint.title}. Delete your current submission above if you want to upload another video or link.
+                </div>
+              ) : (
+                <>
+                  {activeSprint.allowedSources.length > 1 && (
+                    <div className="flex flex-wrap gap-2">
+                      {activeSprint.allowedSources.map((src) => {
+                        const active = sourceType === src;
+                        const label =
+                          src === "r2"
+                            ? "R2 Upload"
+                            : src === "youtube"
+                            ? "YouTube Link"
+                            : "Google Drive Link";
+                        return (
+                          <button
+                            key={src}
+                            type="button"
+                            onClick={() => setSourceType(src)}
+                            className="px-3 py-1.5 rounded-lg text-xs font-medium border cursor-pointer"
+                            style={{
+                              background: active ? "var(--accent)" : "var(--bg)",
+                              color: active ? "#ffffff" : "var(--ink)",
+                              borderColor: active ? "var(--accent)" : "var(--border)",
+                            }}
+                          >
+                            {label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
 
-              <div>
-                <label className="field-label" htmlFor="submission-note">
-                  Summary note (optional)
-                </label>
-                <input
-                  id="submission-note"
-                  className="field-input"
-                  value={note}
-                  onChange={(e) => setNote(e.target.value)}
-                  placeholder="What did you demo in this sprint?"
-                />
-              </div>
+                  {sourceType === "r2" ? (
+                    <div>
+                      <label className="field-label" htmlFor="video-file-input">
+                        Select sprint video (MP4, WebM, MOV)
+                      </label>
+                      <input
+                        id="video-file-input"
+                        type="file"
+                        accept="video/*"
+                        className="field-input"
+                        onChange={(e) => setSelectedFile(e.target.files?.[0] ?? null)}
+                        required
+                      />
+                      {selectedFile && (
+                        <p
+                          className="text-xs mt-1 font-mono-tabular"
+                          style={{ color: "var(--muted)" }}
+                        >
+                          {selectedFile.name} ({formatBytes(selectedFile.size)})
+                        </p>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="space-y-3">
+                      <div>
+                        <label className="field-label" htmlFor="external-video-url">
+                          {sourceType === "youtube" ? "YouTube video URL" : "Google Drive video link"}
+                        </label>
+                        <input
+                          id="external-video-url"
+                          type="url"
+                          className="field-input font-mono-tabular text-xs sm:text-sm"
+                          value={externalUrl}
+                          onChange={(e) => setExternalUrl(e.target.value)}
+                          placeholder={
+                            sourceType === "youtube"
+                              ? "https://www.youtube.com/watch?v=..."
+                              : "https://drive.google.com/file/d/.../view"
+                          }
+                          required
+                        />
+                        {sourceType === "drive" && (
+                          <p className="text-xs mt-1" style={{ color: "var(--muted)" }}>
+                            Set Drive file sharing to &quot;Anyone with the link&quot; so team viewers can play it.
+                          </p>
+                        )}
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                          <label className="field-label" htmlFor="external-video-title">
+                            Clip title (optional)
+                          </label>
+                          <input
+                            id="external-video-title"
+                            className="field-input"
+                            value={externalTitle}
+                            onChange={(e) => setExternalTitle(e.target.value)}
+                            placeholder="e.g. Sprint 2 Demo"
+                          />
+                        </div>
+                        <div>
+                          <label className="field-label" htmlFor="external-video-duration">
+                            Length (mm:ss, optional)
+                          </label>
+                          <input
+                            id="external-video-duration"
+                            className="field-input font-mono-tabular"
+                            value={externalDuration}
+                            onChange={(e) => setExternalDuration(e.target.value)}
+                            placeholder="e.g. 2:45"
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  )}
 
-              {uploadPct !== null && (
-                <div className="space-y-1">
-                  <div className="flex justify-between text-xs font-mono-tabular">
-                    <span>Uploading to R2 bucket...</span>
-                    <span>{uploadPct}%</span>
-                  </div>
-                  <div className="w-full h-2 rounded-full bg-slate-200 overflow-hidden">
-                    <div
-                      className="h-full transition-all"
-                      style={{ width: `${uploadPct}%`, background: "var(--accent)" }}
+                  <div>
+                    <label className="field-label" htmlFor="submission-note">
+                      Summary note (optional)
+                    </label>
+                    <input
+                      id="submission-note"
+                      className="field-input"
+                      value={note}
+                      onChange={(e) => setNote(e.target.value)}
+                      placeholder="What did you demo in this sprint?"
                     />
                   </div>
-                </div>
-              )}
 
-              <button
-                type="submit"
-                disabled={uploading || !selectedFile}
-                className="btn-primary w-full"
-              >
-                {uploading
-                  ? "Uploading video..."
-                  : mySubmission
-                  ? "Replace my sprint video"
-                  : "Upload sprint video"}
-              </button>
+                  {uploadPct !== null && (
+                    <div className="space-y-1">
+                      <div className="flex justify-between text-xs font-mono-tabular">
+                        <span>Uploading to R2 bucket...</span>
+                        <span>{uploadPct}%</span>
+                      </div>
+                      <div className="w-full h-2 rounded-full bg-slate-200 overflow-hidden">
+                        <div
+                          className="h-full transition-all"
+                          style={{ width: `${uploadPct}%`, background: "var(--accent)" }}
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  <button
+                    type="submit"
+                    disabled={
+                      uploading ||
+                      (sourceType === "r2" ? !selectedFile : !externalUrl.trim())
+                    }
+                    className="btn-primary w-full"
+                  >
+                    {uploading
+                      ? "Submitting..."
+                      : mySubmission
+                      ? "Replace my sprint submission"
+                      : sourceType === "r2"
+                      ? "Upload sprint video"
+                      : `Submit ${sourceType === "youtube" ? "YouTube" : "Drive"} link`}
+                  </button>
+                </>
+              )}
             </form>
 
             {/* Presentation Serial Manager */}
@@ -1072,7 +1362,8 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
                             className="text-xs font-mono-tabular truncate"
                             style={{ color: "var(--muted)" }}
                           >
-                            {sub.fileName} · {formatDuration(sub.durationSeconds)}
+                            [{sub.sourceType.toUpperCase()}] {sub.fileName}
+                            {sub.durationSeconds ? ` · ${formatDuration(sub.durationSeconds)}` : ""}
                           </div>
                         </div>
                       </div>
@@ -1094,6 +1385,16 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
                             className="btn-secondary text-xs py-1 px-2"
                           >
                             Down
+                          </button>
+                          <button
+                            type="button"
+                            disabled={deletingSubId === sub.id}
+                            onClick={() => handleDeleteSubmission(sub.id, sub.fileName)}
+                            className="btn-secondary text-xs py-1 px-2"
+                            style={{ color: "var(--warn)", borderColor: "#fecaca" }}
+                            title="Delete this member's sprint video"
+                          >
+                            {deletingSubId === sub.id ? "..." : "Delete"}
                           </button>
                         </div>
                       )}
@@ -1184,7 +1485,7 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
                         Video:{" "}
                         <span className="text-[#0F172A]">
                           {row.fileName
-                            ? `${row.fileName} (${formatDuration(row.durationSeconds)})`
+                            ? `${row.fileName}${row.durationSeconds ? ` (${formatDuration(row.durationSeconds)})` : ""}`
                             : "—"}
                         </span>
                       </div>
@@ -1262,7 +1563,7 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
                         </td>
                         <td className="py-3 px-4 text-xs" style={{ color: "var(--muted)" }}>
                           {row.fileName
-                            ? `${row.fileName} (${formatDuration(row.durationSeconds)})`
+                            ? `${row.fileName}${row.durationSeconds ? ` (${formatDuration(row.durationSeconds)})` : ""}`
                             : "—"}
                         </td>
                       </tr>
@@ -1452,31 +1753,112 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
         </div>
 
         <div className="lg:col-span-6 hairline-card p-6 space-y-4">
-          <h2 className="text-base font-semibold text-[#0F172A]">
-            Submission audit log ({tzLabel})
-          </h2>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <h2 className="text-base font-semibold text-[#0F172A]">
+                Submission audit log ({tzLabel})
+              </h2>
+              <span
+                className="text-xs font-mono-tabular px-2 py-0.5 rounded-full border"
+                style={{
+                  borderColor: "var(--border)",
+                  background: "var(--bg)",
+                  color: "var(--muted)",
+                }}
+              >
+                {workspace.logs.length}
+              </span>
+            </div>
+
+            {workspace.logs.length > 0 && (
+              <div className="flex items-center gap-1.5 text-xs" style={{ color: "var(--muted)" }}>
+                <span>Per page:</span>
+                <select
+                  aria-label="Audit logs per page"
+                  value={logPageSize}
+                  onChange={(e) => {
+                    setLogPageSize(Number(e.target.value));
+                    setLogPage(1);
+                  }}
+                  className="field-input text-xs py-1 px-2 w-auto font-mono-tabular"
+                >
+                  <option value={5}>5</option>
+                  <option value={10}>10</option>
+                  <option value={20}>20</option>
+                </select>
+              </div>
+            )}
+          </div>
+
           {workspace.logs.length === 0 ? (
             <p className="text-sm" style={{ color: "var(--muted)" }}>
               No uploads recorded yet.
             </p>
           ) : (
-            <ul className="divide-y text-xs space-y-1" style={{ borderColor: "var(--border)" }}>
-              {workspace.logs.slice(0, 12).map((log) => (
-                <li
-                  key={log.id}
-                  className="py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-1 sm:gap-2"
-                >
-                  <div className="break-words">
-                    <span className="font-medium text-[#0F172A]">{log.displayName}</span>{" "}
-                    {log.action} <span className="font-mono-tabular break-all">{log.fileName}</span> in{" "}
-                    <span className="font-medium">{log.sprintTitle}</span>
+            (() => {
+              const totalLogs = workspace.logs.length;
+              const totalPages = Math.max(1, Math.ceil(totalLogs / logPageSize));
+              const safePage = Math.min(logPage, totalPages);
+              const startIdx = (safePage - 1) * logPageSize;
+              const endIdx = Math.min(startIdx + logPageSize, totalLogs);
+              const visibleLogs = workspace.logs.slice(startIdx, endIdx);
+
+              return (
+                <>
+                  <ul className="divide-y text-xs space-y-1" style={{ borderColor: "var(--border)" }}>
+                    {visibleLogs.map((log) => (
+                      <li
+                        key={log.id}
+                        className="py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-1 sm:gap-2"
+                      >
+                        <div className="break-words">
+                          <span className="font-medium text-[#0F172A]">{log.displayName}</span>{" "}
+                          {log.action}{" "}
+                          <span className="font-mono-tabular break-all">{log.fileName}</span> in{" "}
+                          <span className="font-medium">{log.sprintTitle}</span>
+                        </div>
+                        <div
+                          className="font-mono-tabular shrink-0"
+                          style={{ color: "var(--muted)" }}
+                        >
+                          {log.loggedAtGmt6}
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+
+                  <div
+                    className="pt-3 flex flex-wrap items-center justify-between gap-2 text-xs border-t"
+                    style={{ borderColor: "var(--border)", color: "var(--muted)" }}
+                  >
+                    <span className="font-mono-tabular">
+                      Showing {startIdx + 1}–{endIdx} of {totalLogs}
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={safePage <= 1}
+                        onClick={() => setLogPage(safePage - 1)}
+                        className="btn-secondary text-xs py-1 px-2.5"
+                      >
+                        Prev
+                      </button>
+                      <span className="font-mono-tabular px-1.5">
+                        {safePage} / {totalPages}
+                      </span>
+                      <button
+                        type="button"
+                        disabled={safePage >= totalPages}
+                        onClick={() => setLogPage(safePage + 1)}
+                        className="btn-secondary text-xs py-1 px-2.5"
+                      >
+                        Next
+                      </button>
+                    </div>
                   </div>
-                  <div className="font-mono-tabular shrink-0" style={{ color: "var(--muted)" }}>
-                    {log.loggedAtGmt6}
-                  </div>
-                </li>
-              ))}
-            </ul>
+                </>
+              );
+            })()
           )}
         </div>
       </section>
