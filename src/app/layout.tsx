@@ -3,8 +3,22 @@ import "./globals.css";
 import { getSession } from "@/lib/auth";
 import TopBar from "@/components/TopBar";
 
+function getMetadataBase(): URL {
+  const explicit = process.env.NEXT_PUBLIC_APP_URL?.trim();
+  if (explicit && !explicit.includes("localhost")) {
+    return new URL(explicit);
+  }
+  if (process.env.VERCEL_PROJECT_PRODUCTION_URL) {
+    return new URL(`https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`);
+  }
+  if (process.env.VERCEL_URL) {
+    return new URL(`https://${process.env.VERCEL_URL}`);
+  }
+  return new URL(explicit || "http://localhost:3000");
+}
+
 export const metadata: Metadata = {
-  metadataBase: new URL(process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000"),
+  metadataBase: getMetadataBase(),
   title: "OG_Submission — Sprint Video Submissions",
   description:
     "Lightweight sprint video submission portal with timezone-accurate timing transparency and unified sequential playback.",

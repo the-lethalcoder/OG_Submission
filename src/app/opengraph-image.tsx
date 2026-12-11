@@ -1,6 +1,5 @@
 import { ImageResponse } from "next/og";
 
-export const runtime = "edge";
 export const alt = "OG_Submission — Sprint Video Submissions";
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
@@ -17,7 +16,6 @@ export default function OpenGraphImage() {
           justifyContent: "space-between",
           backgroundColor: "#FAFAFA",
           padding: "64px 72px",
-          fontFamily: "sans-serif",
           color: "#0F172A",
         }}
       >
@@ -29,10 +27,8 @@ export default function OpenGraphImage() {
               borderRadius: "14px",
               backgroundColor: "#0052FF",
               display: "flex",
-              flexDirection: "column",
               alignItems: "center",
               justifyContent: "center",
-              padding: "10px",
             }}
           >
             <svg width="36" height="36" viewBox="0 0 64 64" fill="none">
@@ -41,20 +37,20 @@ export default function OpenGraphImage() {
                 fill="#FFFFFF"
               />
               <rect x="13" y="38.5" width="38" height="4.8" rx="2.4" fill="#FFFFFF" />
-              <rect x="13" y="46" width="29" height="4.8" rx="2.4" fill="#FFFFFF" fillOpacity="0.82" />
-              <rect x="13" y="53.5" width="19" height="4.8" rx="2.4" fill="#FFFFFF" fillOpacity="0.58" />
+              <rect x="13" y="46" width="29" height="4.8" rx="2.4" fill="#DBEAFE" />
+              <rect x="13" y="53.5" width="19" height="4.8" rx="2.4" fill="#93C5FD" />
             </svg>
           </div>
-          <span style={{ fontSize: "30px", fontWeight: 700, letterSpacing: "-0.02em" }}>
+          <div style={{ display: "flex", fontSize: "30px", fontWeight: 700 }}>
             OG_Submission
-          </span>
+          </div>
         </div>
 
         <div style={{ display: "flex", flexDirection: "column", gap: "18px", maxWidth: "960px" }}>
-          <div style={{ fontSize: "58px", fontWeight: 700, lineHeight: 1.1, letterSpacing: "-0.03em" }}>
+          <div style={{ display: "flex", fontSize: "56px", fontWeight: 700, lineHeight: 1.12 }}>
             Sprint video submissions with full timing transparency
           </div>
-          <div style={{ fontSize: "26px", color: "#64748B", lineHeight: 1.4 }}>
+          <div style={{ display: "flex", fontSize: "26px", color: "#64748B", lineHeight: 1.4 }}>
             Upload clips or link YouTube &amp; Drive, arrange presentation order, and share one unified sequential player.
           </div>
         </div>
@@ -62,6 +58,7 @@ export default function OpenGraphImage() {
         <div style={{ display: "flex", alignItems: "center", gap: "14px" }}>
           <div
             style={{
+              display: "flex",
               padding: "10px 18px",
               borderRadius: "10px",
               backgroundColor: "#EFF6FF",
@@ -71,10 +68,11 @@ export default function OpenGraphImage() {
               fontWeight: 600,
             }}
           >
-            Direct R2 / YouTube / Drive
+            R2 / YouTube / Drive
           </div>
           <div
             style={{
+              display: "flex",
               padding: "10px 18px",
               borderRadius: "10px",
               backgroundColor: "#FFFFFF",
@@ -88,6 +86,7 @@ export default function OpenGraphImage() {
           </div>
           <div
             style={{
+              display: "flex",
               padding: "10px 18px",
               borderRadius: "10px",
               backgroundColor: "#FFFFFF",
