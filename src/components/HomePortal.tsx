@@ -46,6 +46,7 @@ export default function HomePortal({
   const [watchInput, setWatchInput] = useState("");
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState("");
+  const [hasConfirmedCodes, setHasConfirmedCodes] = useState(false);
 
   function updateMember(index: number, field: keyof DraftMember, value: string) {
     setMembers((prev) =>
@@ -394,7 +395,37 @@ export default function HomePortal({
                 </div>
               </div>
 
-              <button type="submit" disabled={creating} className="btn-primary">
+              <div
+                className="pt-4 space-y-3"
+                style={{ borderTop: "1px solid var(--border)" }}
+              >
+                <div className="flex items-start gap-3">
+                  <input
+                    id="confirm-codes"
+                    type="checkbox"
+                    checked={hasConfirmedCodes}
+                    onChange={(e) => setHasConfirmedCodes(e.target.checked)}
+                    className="mt-0.5 shrink-0"
+                  />
+                  <div>
+                    <p className="text-sm font-semibold text-[#0F172A]">
+                      Save your Project Code &amp; Member IDs
+                    </p>
+                    <p className="text-xs" style={{ color: "var(--muted)" }}>
+                      Once created, every member needs the Project Code, their Member ID, and
+                      password to sign in. There is no self-service password reset — lost codes
+                      must be recovered through the project manager. Make sure they&apos;re saved
+                      before continuing.
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                disabled={creating || !hasConfirmedCodes}
+                className="btn-primary"
+              >
                 {creating ? "Creating project..." : "Create project"}
               </button>
             </form>
@@ -402,7 +433,7 @@ export default function HomePortal({
         </div>
 
         <aside className="lg:col-span-4 space-y-4">
-          {projects.length > 0 && (
+          {session && projects.length > 0 && (
             <div className="hairline-card p-5 space-y-3">
               <div className="flex items-center justify-between">
                 <h2 className="text-base font-semibold text-[#0F172A]">Projects</h2>

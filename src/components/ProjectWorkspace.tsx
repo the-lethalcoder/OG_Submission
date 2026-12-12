@@ -248,6 +248,7 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
   const [uploadMsg, setUploadMsg] = useState("");
   const [uploadErr, setUploadErr] = useState("");
   const [uploading, setUploading] = useState(false);
+  const [isDragOver, setIsDragOver] = useState(false);
   const [deletingSubId, setDeletingSubId] = useState<string | null>(null);
   const [updatingSprintRules, setUpdatingSprintRules] = useState(false);
   const [deletingSprint, setDeletingSprint] = useState(false);
@@ -323,11 +324,51 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
     router.refresh();
   }
 
+  function handleDragOver(e: React.DragEvent) {
+    e.preventDefault();
+    setIsDragOver(true);
+  }
+
+  function handleDragLeave(e: React.DragEvent) {
+    e.preventDefault();
+    setIsDragOver(false);
+  }
+
+  function handleDrop(e: React.DragEvent) {
+    e.preventDefault();
+    setIsDragOver(false);
+    const file = e.dataTransfer.files[0];
+    if (file && file.type.startsWith("video/")) {
+      setSelectedFile(file);
+      setUploadErr("");
+    } else {
+      setUploadErr("Please drop a video file (MP4, WebM, MOV, etc.).");
+    }
+  }
+
   async function handleUpload(e: React.FormEvent) {
     e.preventDefault();
     if (!activeSprint) return;
     if (sourceType === "r2" && !selectedFile) return;
     if ((sourceType === "youtube" || sourceType === "drive") && !externalUrl.trim()) return;
+
+    // Client-side pre-validation: video type + remaining 5 GB quota
+    if (sourceType === "r2" && selectedFile) {
+      if (!selectedFile.type.startsWith("video/")) {
+        setUploadErr("Please select a video file (MP4, WebM, MOV, etc.).");
+        setUploading(false);
+        return;
+      }
+      const remainingBytes =
+        workspace.storage.maxBytes - workspace.storage.usedBytes;
+      if (selectedFile.size > remainingBytes) {
+        setUploadErr(
+          `File too large: ${formatBytes(selectedFile.size)} exceeds remaining storage of ${formatBytes(remainingBytes)} (5 GB overall cap).`
+        );
+        setUploading(false);
+        return;
+      }
+    }
 
     setUploadErr("");
     setUploadMsg("");
@@ -1285,25 +1326,52 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
                   )}
 
                   {sourceType === "r2" ? (
-                    <div>
-                      <label className="field-label" htmlFor="video-file-input">
-                        Select sprint video (MP4, WebM, MOV)
-                      </label>
+                    <div
+                      onDragOver={handleDragOver}
+                      onDragLeave={handleDragLeave}
+                      onDrop={handleDrop}
+                      className={`hairline-card rounded-xl p-6 text-center flex flex-col items-center justify-center gap-3 cursor-pointer transition-colors ${
+                        isDragOver
+                          ? "border-accent bg-blue-50"
+                          : "border border-dashed border-border hover:border-accent"
+                      }`}
+                      style={{
+                        borderColor: "var(--border)",
+                        background: "var(--surface)",
+                      }}
+                    >
+                      <div className="text-2xl">⬇️</div>
+                      <p className="text-sm font-medium text-[#0F172A]">
+                        {isDragOver ? "Drop video here" : "Drop sprint video here"}
+                      </p>
+                      <p className="text-xs" style={{ color: "var(--muted)" }}>
+                        or click to browse (MP4, WebM, MOV)
+                      </p>
                       <input
                         id="video-file-input"
                         type="file"
                         accept="video/*"
-                        className="field-input"
+                        className="hidden"
                         onChange={(e) => setSelectedFile(e.target.files?.[0] ?? null)}
                         required
                       />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          document.getElementById("video-file-input")?.click()
+                        }
+                        className="btn-secondary text-xs py-1.5 px-3 shrink-0"
+                      >
+                        Browse files
+                      </button>
                       {selectedFile && (
-                        <p
-                          className="text-xs mt-1 font-mono-tabular"
-                          style={{ color: "var(--muted)" }}
-                        >
-                          {selectedFile.name} ({formatBytes(selectedFile.size)})
-                        </p>
+                        <div className="flex items-center gap-2 text-xs font-mono-tabular" style={{ color: "var(--muted)" }}>
+                          {selectedFile.name} · {formatBytes(selectedFile.size)}
+                          <span className="w-px h-3 bg-border mx-2" />
+                          {formatBytes(
+                            workspace.storage.maxBytes - workspace.storage.usedBytes
+                          )} remaining of 5 GB
+                        </div>
                       )}
                     </div>
                   ) : (
