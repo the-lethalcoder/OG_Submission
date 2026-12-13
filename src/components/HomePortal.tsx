@@ -433,47 +433,6 @@ export default function HomePortal({
         </div>
 
         <aside className="lg:col-span-4 space-y-4">
-          {session && projects.length > 0 && (
-            <div className="hairline-card p-5 space-y-3">
-              <div className="flex items-center justify-between">
-                <h2 className="text-base font-semibold text-[#0F172A]">Projects</h2>
-                <span className="text-xs" style={{ color: "var(--muted)" }}>
-                  Click to sign in
-                </span>
-              </div>
-              <ul className="divide-y text-sm" style={{ borderColor: "var(--border)" }}>
-                {projects.map((p) => (
-                  <li key={p.code} className="py-2 first:pt-0 last:pb-0">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSelectedProjectCode(p.code);
-                        setTab("signin");
-                      }}
-                      className="w-full text-left flex items-center justify-between gap-2 bg-transparent border-0 p-0 cursor-pointer"
-                    >
-                      <div className="min-w-0">
-                        <div className="font-medium text-[#0F172A] truncate">{p.name}</div>
-                        <div
-                          className="text-xs font-mono-tabular truncate"
-                          style={{ color: "var(--muted)" }}
-                        >
-                          {p.code}
-                        </div>
-                      </div>
-                      <span
-                        className="text-xs font-mono-tabular shrink-0"
-                        style={{ color: "var(--muted)" }}
-                      >
-                        {p.submissionCount} video{p.submissionCount === 1 ? "" : "s"}
-                      </span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-
           <form onSubmit={handleOpenWatch} className="hairline-card p-5 space-y-3">
             <h2 className="text-base font-semibold text-[#0F172A]">Watch a presentation</h2>
             <p className="text-sm" style={{ color: "var(--muted)" }}>
