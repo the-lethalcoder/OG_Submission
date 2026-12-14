@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
-import { ensureSchema, getPool } from "@/lib/db";
+import { ensureSchema, getPool, isProjectArchived } from "@/lib/db";
 import { invalidateProjectAndWatchCache } from "@/lib/project-queries";
 import { deleteR2Object } from "@/lib/r2";
 
@@ -13,6 +13,12 @@ export async function DELETE(
     const session = await getSession();
     if (!session) {
       return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
+    }
+    if (await isProjectArchived(session.projectId)) {
+      return NextResponse.json(
+        { error: "Project is archived. Only the project manager can unarchive it." },
+        { status: 403 }
+      );
     }
 
     await ensureSchema();

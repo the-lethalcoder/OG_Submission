@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getSession, hashPassword } from "@/lib/auth";
-import { ensureSchema, getPool } from "@/lib/db";
+import { ensureSchema, getPool, isProjectArchived } from "@/lib/db";
 import { invalidateProjectAndWatchCache } from "@/lib/project-queries";
 
 export async function POST(
@@ -16,6 +16,12 @@ export async function POST(
     if (session.role !== "manager") {
       return NextResponse.json(
         { error: "Only the project manager can add members." },
+        { status: 403 }
+      );
+    }
+    if (await isProjectArchived(session.projectId)) {
+      return NextResponse.json(
+        { error: "Project is archived. Unarchive it first to add members." },
         { status: 403 }
       );
     }

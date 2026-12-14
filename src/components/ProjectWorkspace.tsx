@@ -28,6 +28,7 @@ interface WorkspaceProps {
       description: string;
       timezone: string;
       timezoneOffset: string;
+      isArchived: boolean;
       createdAt: string;
       createdAtGmt6: string;
     };
@@ -305,6 +306,7 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
   const [deletingProject, setDeletingProject] = useState(false);
   const [deleteErr, setDeleteErr] = useState("");
   const [updatingTz, setUpdatingTz] = useState(false);
+  const [togglingArchive, setTogglingArchive] = useState(false);
 
   // Audit log pagination state
   const [logPage, setLogPage] = useState(1);
@@ -853,6 +855,41 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
     }
   }
 
+  async function handleToggleArchive() {
+    if (!isManager) return;
+    const prevArchived = workspace.project.isArchived;
+    const nextArchived = !prevArchived;
+    setSprintErr("");
+    setTogglingArchive(true);
+    setWorkspace((prev) => ({
+      ...prev,
+      project: { ...prev.project, isArchived: nextArchived },
+    }));
+    try {
+      const res = await fetch(`/api/projects/${workspace.project.code}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ isArchived: nextArchived }),
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        setWorkspace((prev) => ({
+          ...prev,
+          project: { ...prev.project, isArchived: prevArchived },
+        }));
+        setSprintErr(data.error || "Could not update archive status.");
+      }
+    } catch {
+      setWorkspace((prev) => ({
+        ...prev,
+        project: { ...prev.project, isArchived: prevArchived },
+      }));
+      setSprintErr("Network error updating archive status.");
+    } finally {
+      setTogglingArchive(false);
+    }
+  }
+
   async function handleDeleteProject() {
     if (!isManager) return;
     setDeleteErr("");
@@ -879,6 +916,7 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
     (s) => s.memberId === currentUser.memberId
   );
 
+  const isArchived = workspace.project.isArchived;
   const isDeadlinePassed = Boolean(
     activeSprint?.deadlineAt && Date.now() > new Date(activeSprint.deadlineAt).getTime()
   );
@@ -893,6 +931,18 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
             <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#0F172A]">
               {workspace.project.name}
             </h1>
+            {isArchived && (
+              <span
+                className="text-xs font-semibold px-2.5 py-1 rounded-full border"
+                style={{
+                  color: "#92400e",
+                  background: "#fef3c7",
+                  borderColor: "#fde68a",
+                }}
+              >
+                Archived
+              </span>
+            )}
             <span
               className="text-xs font-mono-tabular px-2.5 py-1 rounded-md border"
               style={{
@@ -942,6 +992,36 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
       </section>
 
       {/* Big Bold Project Code Reminder Banner */}
+      {isArchived && (
+        <section
+          className="px-5 py-4 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+          style={{
+            background: "#fffbeb",
+            borderColor: "#fde68a",
+            color: "#92400e",
+          }}
+        >
+          <div className="space-y-0.5">
+            <p className="text-sm sm:text-base font-bold">
+              This project is archived (read-only)
+            </p>
+            <p className="text-xs sm:text-sm">
+              Members and faculty can still sign in and watch videos, but all uploads, edits, and deletions are locked. Only the Project Manager can unarchive it.
+            </p>
+          </div>
+          {isManager && (
+            <button
+              type="button"
+              disabled={togglingArchive}
+              onClick={handleToggleArchive}
+              className="btn-primary text-xs px-3.5 py-2 shrink-0"
+            >
+              {togglingArchive ? "Updating..." : "Unarchive project"}
+            </button>
+          )}
+        </section>
+      )}
+
       <section
         className="px-5 py-4 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3"
         style={{
@@ -1388,7 +1468,18 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
                 </div>
               )}
 
-              {isSprintLocked ? (
+              {isArchived ? (
+                <div
+                  className="text-sm p-4 rounded-lg border font-medium"
+                  style={{
+                    color: "#92400e",
+                    background: "#fffbeb",
+                    borderColor: "#fde68a",
+                  }}
+                >
+                  This project is archived. Only the Project Manager can unarchive it before new videos can be submitted.
+                </div>
+              ) : isSprintLocked ? (
                 <div
                   className="text-sm p-4 rounded-lg border font-medium"
                   style={{
@@ -2197,10 +2288,36 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
       </section>
 
       {isManager && (
-        <section
-          className="hairline-card p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
-          style={{ borderColor: "#fecaca" }}
-        >
+        <div className="space-y-4">
+          <section className="hairline-card p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="space-y-1">
+              <h2 className="text-base font-semibold text-[#0F172A]">
+                {isArchived ? "Unarchive project" : "Archive project"}
+              </h2>
+              <p className="text-sm" style={{ color: "var(--muted)" }}>
+                {isArchived
+                  ? "Restore uploads, edits, and team management for this project."
+                  : "Make this project read-only. Everyone can still sign in and watch, and only you (Project Manager) can unarchive it."}
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={togglingArchive}
+              onClick={handleToggleArchive}
+              className={isArchived ? "btn-primary text-sm px-3.5 py-2 shrink-0" : "btn-secondary text-sm px-3.5 py-2 shrink-0"}
+            >
+              {togglingArchive
+                ? "Updating..."
+                : isArchived
+                ? "Unarchive project"
+                : "Archive project"}
+            </button>
+          </section>
+
+          <section
+            className="hairline-card p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+            style={{ borderColor: "#fecaca" }}
+          >
           <div className="space-y-1">
             <h2 className="text-base font-semibold text-[#0F172A]">Delete project</h2>
             <p className="text-sm" style={{ color: "var(--muted)" }}>
@@ -2246,6 +2363,7 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
             )}
           </div>
         </section>
+        </div>
       )}
     </div>
   );

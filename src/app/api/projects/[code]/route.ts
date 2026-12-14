@@ -56,41 +56,70 @@ export async function PATCH(
     }
 
     const body = await req.json();
-    const timezone = String(body.timezone || "").trim();
-    if (!isValidTimeZone(timezone)) {
-      return NextResponse.json(
-        { error: "Invalid IANA timezone identifier." },
-        { status: 400 }
-      );
+    const hasTz = typeof body.timezone === "string" && body.timezone.trim().length > 0;
+    const hasArchived = typeof body.isArchived === "boolean";
+
+    if (!hasTz && !hasArchived) {
+      return NextResponse.json({ error: "No valid settings provided." }, { status: 400 });
+    }
+
+    let nextTz: string | null = null;
+    if (hasTz) {
+      const tz = String(body.timezone).trim();
+      if (!isValidTimeZone(tz)) {
+        return NextResponse.json(
+          { error: "Invalid IANA timezone identifier." },
+          { status: 400 }
+        );
+      }
+      nextTz = tz;
     }
 
     await ensureSchema();
     const pool = getPool();
 
-    const upd = await pool.query(
-      `UPDATE projects
-       SET timezone = $1
-       WHERE id = $2 AND LOWER(code) = $3
-       RETURNING id, code, timezone`,
-      [timezone, session.projectId, normalizedCode]
+    const currentRes = await pool.query(
+      `SELECT id, timezone, is_archived FROM projects WHERE id = $1 AND LOWER(code) = $2`,
+      [session.projectId, normalizedCode]
     );
-    if (upd.rowCount === 0) {
+    if (currentRes.rowCount === 0) {
       return NextResponse.json({ error: "Project not found." }, { status: 404 });
     }
+    const current = currentRes.rows[0];
+    if (current.is_archived && !hasArchived) {
+      return NextResponse.json(
+        { error: "Project is archived. Unarchive it first to change settings." },
+        { status: 403 }
+      );
+    }
+
+    const finalTz = nextTz ?? (current.timezone as string);
+    const finalArchived = hasArchived ? Boolean(body.isArchived) : Boolean(current.is_archived);
+
+    await pool.query(
+      `UPDATE projects
+       SET timezone = $1, is_archived = $2
+       WHERE id = $3 AND LOWER(code) = $4`,
+      [finalTz, finalArchived, session.projectId, normalizedCode]
+    );
 
     const spRes = await pool.query(
       `SELECT watch_id FROM sprints WHERE project_id = $1`,
       [session.projectId]
     );
 
-    invalidateProjectAndWatchCache({ projectCode: normalizedCode });
+    invalidateProjectAndWatchCache({
+      projectCode: normalizedCode,
+      projectsList: true,
+    });
     for (const row of spRes.rows) {
       invalidateProjectAndWatchCache({ watchId: row.watch_id as string });
     }
 
     return NextResponse.json({
-      timezone,
-      timezoneOffset: getTimeZoneShortOffset(timezone),
+      timezone: finalTz,
+      timezoneOffset: getTimeZoneShortOffset(finalTz),
+      isArchived: finalArchived,
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Failed to update project settings.";

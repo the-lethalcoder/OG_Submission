@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
-import { ensureSchema, getPool } from "@/lib/db";
+import { ensureSchema, getPool, isProjectArchived } from "@/lib/db";
 import { DEFAULT_TIMEZONE, zonedLocalToIso } from "@/lib/time";
 import { invalidateProjectAndWatchCache } from "@/lib/project-queries";
 import { deleteR2Object } from "@/lib/r2";
@@ -19,6 +19,12 @@ export async function PATCH(
     if (session.role !== "manager") {
       return NextResponse.json(
         { error: "Only the project manager can modify sprint visibility or deadlines." },
+        { status: 403 }
+      );
+    }
+    if (await isProjectArchived(session.projectId)) {
+      return NextResponse.json(
+        { error: "Project is archived. Unarchive it first to modify sprints." },
         { status: 403 }
       );
     }
@@ -88,6 +94,12 @@ export async function DELETE(
     if (session.role !== "manager") {
       return NextResponse.json(
         { error: "Only the project manager can delete sprints." },
+        { status: 403 }
+      );
+    }
+    if (await isProjectArchived(session.projectId)) {
+      return NextResponse.json(
+        { error: "Project is archived. Unarchive it first to delete sprints." },
         { status: 403 }
       );
     }

@@ -17,6 +17,7 @@ CREATE TABLE IF NOT EXISTS projects (
   name TEXT NOT NULL,
   description TEXT NOT NULL DEFAULT '',
   timezone TEXT NOT NULL DEFAULT 'Asia/Dhaka',
+  is_archived BOOLEAN NOT NULL DEFAULT FALSE,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
@@ -177,6 +178,9 @@ export async function ensureSchema(): Promise<void> {
         ALTER TABLE projects
           ADD COLUMN IF NOT EXISTS timezone TEXT NOT NULL DEFAULT 'Asia/Dhaka';
 
+        ALTER TABLE projects
+          ADD COLUMN IF NOT EXISTS is_archived BOOLEAN NOT NULL DEFAULT FALSE;
+
         ALTER TABLE sprints
           ADD COLUMN IF NOT EXISTS allowed_sources TEXT NOT NULL DEFAULT 'r2,youtube,drive';
 
@@ -224,4 +228,12 @@ export async function ensureSchema(): Promise<void> {
   }
 
   await global.__ogSchemaReadyPromise;
+}
+
+export async function isProjectArchived(projectId: string): Promise<boolean> {
+  await ensureSchema();
+  const res = await getPool().query(`SELECT is_archived FROM projects WHERE id = $1`, [
+    projectId,
+  ]);
+  return Boolean(res.rows[0]?.is_archived);
 }

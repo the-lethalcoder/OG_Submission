@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getSession, hashPassword, verifyPassword } from "@/lib/auth";
-import { ensureSchema, getPool } from "@/lib/db";
+import { ensureSchema, getPool, isProjectArchived } from "@/lib/db";
 
 export async function PATCH(
   req: Request,
@@ -18,6 +18,12 @@ export async function PATCH(
     if (!isManager && !isSelf) {
       return NextResponse.json(
         { error: "You can only change your own password." },
+        { status: 403 }
+      );
+    }
+    if (await isProjectArchived(session.projectId)) {
+      return NextResponse.json(
+        { error: "Project is archived. Unarchive it first to change passwords." },
         { status: 403 }
       );
     }

@@ -175,7 +175,7 @@ export async function getProjectWorkspace(
 
       const res = await pool.query(
         `SELECT
-           p.id, p.code, p.name, p.description, p.timezone, p.created_at,
+           p.id, p.code, p.name, p.description, p.timezone, p.is_archived, p.created_at,
            COALESCE((SELECT SUM(file_size_bytes) FROM submissions), 0)::bigint AS total_storage_bytes,
            COALESCE(
              (SELECT json_agg(m ORDER BY CASE WHEN m.role = 'manager' THEN 0 ELSE 1 END, m.created_at ASC)
@@ -360,6 +360,7 @@ export async function getProjectWorkspace(
           description: (row.description as string) || "",
           timezone: projectTz,
           timezoneOffset,
+          isArchived: Boolean(row.is_archived),
           createdAt: new Date(row.created_at).toISOString(),
           createdAtGmt6: formatInTimeZone(row.created_at, projectTz),
         },
@@ -601,6 +602,7 @@ export interface ProjectListItem {
   name: string;
   sprintCount: number;
   submissionCount: number;
+  isArchived: boolean;
 }
 
 export async function getPublicProjectList(): Promise<ProjectListItem[]> {
@@ -612,7 +614,7 @@ export async function getPublicProjectList(): Promise<ProjectListItem[]> {
       await ensureSchema();
       const pool = getPool();
       const res = await pool.query(
-        `SELECT p.code, p.name,
+        `SELECT p.code, p.name, p.is_archived,
                 COUNT(DISTINCT sp.id)::int AS sprint_count,
                 COUNT(DISTINCT sub.id)::int AS submission_count
          FROM projects p
@@ -627,6 +629,7 @@ export async function getPublicProjectList(): Promise<ProjectListItem[]> {
         name: r.name as string,
         sprintCount: Number(r.sprint_count),
         submissionCount: Number(r.submission_count),
+        isArchived: Boolean(r.is_archived),
       }));
     },
   });

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
-import { ensureSchema, getPool } from "@/lib/db";
+import { ensureSchema, getPool, isProjectArchived } from "@/lib/db";
 import { invalidateProjectAndWatchCache } from "@/lib/project-queries";
 
 export async function POST(
@@ -16,6 +16,12 @@ export async function POST(
     if (session.role !== "faculty" && session.role !== "manager") {
       return NextResponse.json(
         { error: "Only faculty reviewers or the project manager can post evaluation remarks." },
+        { status: 403 }
+      );
+    }
+    if (await isProjectArchived(session.projectId)) {
+      return NextResponse.json(
+        { error: "Project is archived. Only the project manager can unarchive it." },
         { status: 403 }
       );
     }

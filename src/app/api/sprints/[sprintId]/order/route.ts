@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
-import { ensureSchema, getPool } from "@/lib/db";
+import { ensureSchema, getPool, isProjectArchived } from "@/lib/db";
 import { invalidateProjectAndWatchCache } from "@/lib/project-queries";
 
 export async function PATCH(
@@ -16,6 +16,12 @@ export async function PATCH(
     if (session.role !== "manager") {
       return NextResponse.json(
         { error: "Only the project manager can set the presentation serial." },
+        { status: 403 }
+      );
+    }
+    if (await isProjectArchived(session.projectId)) {
+      return NextResponse.json(
+        { error: "Project is archived. Unarchive it first to reorder clips." },
         { status: 403 }
       );
     }

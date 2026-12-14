@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
-import { ensureSchema, getPool } from "@/lib/db";
+import { ensureSchema, getPool, isProjectArchived } from "@/lib/db";
 import { deleteR2Object, getR2ObjectSize } from "@/lib/r2";
 import { MAX_OVERALL_STORAGE_BYTES } from "@/lib/quota";
 import { DEFAULT_TIMEZONE, formatBytes, formatInTimeZone } from "@/lib/time";
@@ -22,6 +22,12 @@ export async function POST(req: Request) {
     if (session.role === "faculty") {
       return NextResponse.json(
         { error: "Faculty accounts are reviewer-only and cannot submit sprint videos." },
+        { status: 403 }
+      );
+    }
+    if (await isProjectArchived(session.projectId)) {
+      return NextResponse.json(
+        { error: "Project is archived. Only the project manager can unarchive it." },
         { status: 403 }
       );
     }
