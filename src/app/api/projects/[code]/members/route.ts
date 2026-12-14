@@ -24,6 +24,7 @@ export async function POST(
     const memberCode = String(body.memberCode || "").trim();
     const displayName = String(body.displayName || "").trim();
     const password = String(body.password || "");
+    const role = body.role === "faculty" ? "faculty" : "member";
 
     if (!memberCode || !displayName || !password) {
       return NextResponse.json(
@@ -48,9 +49,9 @@ export async function POST(
 
     const inserted = await pool.query(
       `INSERT INTO members (project_id, member_code, display_name, role, password_hash)
-       VALUES ($1, $2, $3, 'member', $4)
+       VALUES ($1, $2, $3, $4, $5)
        RETURNING id, member_code, display_name, role, created_at`,
-      [session.projectId, memberCode, displayName, hashPassword(password)]
+      [session.projectId, memberCode, displayName, role, hashPassword(password)]
     );
 
     invalidateProjectAndWatchCache({ projectCode: session.projectCode });

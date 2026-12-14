@@ -53,6 +53,7 @@ export default async function WatchPage({
       deadlineAtGmt6={data.deadlineAtGmt6}
       clips={data.clips}
       transparencyLedger={data.transparencyLedger}
+      reviews={data.reviews}
       isMemberViewer={Boolean(session && session.projectId === data.projectId)}
     />
   );

@@ -108,11 +108,24 @@ export default function TopBar({
                   color: "var(--ink)",
                   background: "var(--bg)",
                 }}
-                title={`${initialSession.displayName} (${initialSession.role === "manager" ? "Manager" : "Member"})`}
+                title={`${initialSession.displayName} (${
+                  initialSession.role === "manager"
+                    ? "Manager"
+                    : initialSession.role === "faculty"
+                    ? "Faculty"
+                    : "Member"
+                })`}
               >
                 {initialSession.displayName}
                 <span className="hidden sm:inline">
-                  {" "}({initialSession.role === "manager" ? "Manager" : "Member"})
+                  {" "}
+                  (
+                  {initialSession.role === "manager"
+                    ? "Manager"
+                    : initialSession.role === "faculty"
+                    ? "Faculty"
+                    : "Member"}
+                  )
                 </span>
               </Link>
               <button

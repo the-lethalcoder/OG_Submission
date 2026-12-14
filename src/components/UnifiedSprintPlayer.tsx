@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import type { SubmissionItem, TransparencyRow } from "@/lib/project-queries";
+import type { SprintReviewItem, SubmissionItem, TransparencyRow } from "@/lib/project-queries";
 import { DEFAULT_TIMEZONE, formatDuration } from "@/lib/time";
 
 interface YTPlayerInstance {
@@ -48,6 +48,7 @@ interface WatchPresentationProps {
   deadlineAtGmt6: string;
   clips: SubmissionItem[];
   transparencyLedger: TransparencyRow[];
+  reviews?: SprintReviewItem[];
   isMemberViewer: boolean;
 }
 
@@ -63,6 +64,7 @@ export default function UnifiedSprintPlayer({
   deadlineAtGmt6,
   clips,
   transparencyLedger,
+  reviews = [],
   isMemberViewer,
 }: WatchPresentationProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -751,6 +753,31 @@ export default function UnifiedSprintPlayer({
                 ))}
               </div>
             </div>
+
+            {reviews.length > 0 && (
+              <div className="hairline-card overflow-hidden">
+                <div className="px-4 py-3" style={{ borderBottom: "1px solid var(--border)" }}>
+                  <h2 className="text-sm font-semibold text-[#0F172A]">
+                    Faculty &amp; reviewer feedback ({reviews.length})
+                  </h2>
+                </div>
+                <div className="divide-y text-xs" style={{ borderColor: "var(--border)" }}>
+                  {reviews.map((rev) => (
+                    <div key={rev.id} className="px-4 py-3 space-y-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-semibold text-[#0F172A]">
+                          {rev.displayName} ({rev.role === "faculty" ? "Faculty" : "Manager"})
+                        </span>
+                        <span className="font-mono-tabular" style={{ color: "var(--muted)" }}>
+                          {rev.createdAtFormatted}
+                        </span>
+                      </div>
+                      <p className="text-xs leading-relaxed text-[#0F172A]">{rev.comment}</p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </aside>
         </div>
       )}

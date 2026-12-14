@@ -12,6 +12,7 @@ interface DraftMember {
   memberCode: string;
   displayName: string;
   password: string;
+  role: "member" | "faculty";
 }
 
 export default function HomePortal({
@@ -39,8 +40,8 @@ export default function HomePortal({
   const [mgrPass, setMgrPass] = useState("");
 
   const [members, setMembers] = useState<DraftMember[]>([
-    { memberCode: "", displayName: "", password: "" },
-    { memberCode: "", displayName: "", password: "" },
+    { memberCode: "", displayName: "", password: "", role: "member" },
+    { memberCode: "", displayName: "", password: "", role: "member" },
   ]);
 
   const [watchInput, setWatchInput] = useState("");
@@ -55,7 +56,10 @@ export default function HomePortal({
   }
 
   function addMemberRow() {
-    setMembers((prev) => [...prev, { memberCode: "", displayName: "", password: "" }]);
+    setMembers((prev) => [
+      ...prev,
+      { memberCode: "", displayName: "", password: "", role: "member" },
+    ]);
   }
 
   function removeMemberRow(index: number) {
@@ -361,7 +365,7 @@ export default function HomePortal({
                   {members.map((m, idx) => (
                     <div
                       key={idx}
-                      className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_1fr_auto] gap-2 items-center"
+                      className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_1fr_auto_auto] gap-2 items-center"
                     >
                       <input
                         className="field-input"
@@ -382,6 +386,15 @@ export default function HomePortal({
                         onChange={(e) => updateMember(idx, "password", e.target.value)}
                         placeholder="Password"
                       />
+                      <select
+                        aria-label={`Member ${idx + 1} role`}
+                        className="field-input w-auto text-xs"
+                        value={m.role}
+                        onChange={(e) => updateMember(idx, "role", e.target.value)}
+                      >
+                        <option value="member">Member</option>
+                        <option value="faculty">Faculty</option>
+                      </select>
                       <button
                         type="button"
                         onClick={() => removeMemberRow(idx)}

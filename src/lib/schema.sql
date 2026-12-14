@@ -24,7 +24,7 @@ CREATE TABLE IF NOT EXISTS members (
   project_id UUID NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
   member_code TEXT NOT NULL,
   display_name TEXT NOT NULL,
-  role TEXT NOT NULL CHECK (role IN ('manager', 'member')),
+  role TEXT NOT NULL CHECK (role IN ('manager', 'member', 'faculty')),
   password_hash TEXT NOT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   UNIQUE (project_id, member_code)
@@ -72,8 +72,20 @@ CREATE TABLE IF NOT EXISTS submission_logs (
   logged_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+CREATE TABLE IF NOT EXISTS sprint_reviews (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  sprint_id UUID NOT NULL REFERENCES sprints(id) ON DELETE CASCADE,
+  member_id UUID NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+  comment TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
 CREATE INDEX IF NOT EXISTS idx_members_project ON members(project_id);
 CREATE INDEX IF NOT EXISTS idx_sprints_project ON sprints(project_id, sprint_number);
 CREATE INDEX IF NOT EXISTS idx_sprints_watch_id ON sprints(watch_id);
 CREATE INDEX IF NOT EXISTS idx_submissions_sprint_order ON submissions(sprint_id, presentation_order, submitted_at);
 CREATE INDEX IF NOT EXISTS idx_submission_logs_sprint ON submission_logs(sprint_id, logged_at DESC);
+CREATE INDEX IF NOT EXISTS idx_sprint_reviews_sprint ON sprint_reviews(sprint_id, created_at DESC);
+
+ALTER TABLE members DROP CONSTRAINT IF EXISTS members_role_check;
+ALTER TABLE members ADD CONSTRAINT members_role_check CHECK (role IN ('manager', 'member', 'faculty'));

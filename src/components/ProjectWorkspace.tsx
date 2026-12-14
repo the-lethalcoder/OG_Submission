@@ -222,6 +222,8 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
     workspace.sprints.find((s) => s.id === selectedSprintId) ?? workspace.sprints[0];
 
   const isManager = currentUser.role === "manager";
+  const isFaculty = currentUser.role === "faculty";
+  const presentingMemberCount = workspace.members.filter((m) => m.role !== "faculty").length;
 
   // Serial ordering state
   const [orderedSubs, setOrderedSubs] = useState<SubmissionItem[]>([]);
@@ -281,8 +283,14 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
   const [newMemberName, setNewMemberName] = useState("");
   const [newMemberCode, setNewMemberCode] = useState("");
   const [newMemberPass, setNewMemberPass] = useState("");
+  const [newMemberRole, setNewMemberRole] = useState<"member" | "faculty">("member");
   const [memberErr, setMemberErr] = useState("");
   const [addingMember, setAddingMember] = useState(false);
+
+  // Faculty / reviewer feedback state
+  const [reviewComment, setReviewComment] = useState("");
+  const [savingReview, setSavingReview] = useState(false);
+  const [reviewErr, setReviewErr] = useState("");
 
   // Change member password state
   const [editingPassMemberId, setEditingPassMemberId] = useState<string | null>(null);
@@ -636,6 +644,7 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
           displayName: newMemberName,
           memberCode: newMemberCode,
           password: newMemberPass,
+          role: newMemberRole,
         }),
       });
       const data = await res.json();
@@ -646,10 +655,36 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
       setNewMemberName("");
       setNewMemberCode("");
       setNewMemberPass("");
+      setNewMemberRole("member");
       setShowAddMember(false);
       await refreshWorkspace();
     } finally {
       setAddingMember(false);
+    }
+  }
+
+  async function handlePostReview(e: React.FormEvent) {
+    e.preventDefault();
+    if (!activeSprint || !reviewComment.trim()) return;
+    setReviewErr("");
+    setSavingReview(true);
+    try {
+      const res = await fetch(`/api/sprints/${activeSprint.id}/reviews`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ comment: reviewComment }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setReviewErr(data.error || "Could not save feedback.");
+        return;
+      }
+      setReviewComment("");
+      await refreshWorkspace();
+    } catch {
+      setReviewErr("Network error while saving feedback.");
+    } finally {
+      setSavingReview(false);
     }
   }
 
@@ -955,7 +990,7 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
                   borderColor: active ? "var(--accent)" : "var(--border)",
                 }}
               >
-                {sp.title} ({sp.submissions.length}/{workspace.members.length})
+                {sp.title} ({sp.submissions.length}/{presentingMemberCount})
               </button>
             );
           })}
@@ -1201,9 +1236,73 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
             </div>
           </section>
 
-          {/* Upload + Serial Ordering Grid */}
+          {/* Upload / Faculty Review + Serial Ordering Grid */}
           <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-            {/* Member Video Upload */}
+            {isFaculty ? (
+              <div className="lg:col-span-6 hairline-card p-6 space-y-4">
+                <div>
+                  <h2 className="text-base font-semibold text-[#0F172A]">
+                    Faculty review — {activeSprint.title}
+                  </h2>
+                  <p className="text-sm mt-1" style={{ color: "var(--muted)" }}>
+                    Watch all team clips in order and leave evaluation feedback for {activeSprint.title}.
+                  </p>
+                </div>
+
+                <form onSubmit={handlePostReview} className="space-y-3">
+                  {reviewErr && (
+                    <div
+                      className="text-xs px-3 py-2 rounded-md border"
+                      style={{
+                        color: "var(--warn)",
+                        background: "var(--warn-bg)",
+                        borderColor: "#fecaca",
+                      }}
+                    >
+                      {reviewErr}
+                    </div>
+                  )}
+                  <textarea
+                    rows={3}
+                    className="field-input text-sm"
+                    value={reviewComment}
+                    onChange={(e) => setReviewComment(e.target.value)}
+                    placeholder={`Write faculty feedback for ${activeSprint.title}...`}
+                    required
+                  />
+                  <button
+                    type="submit"
+                    disabled={savingReview || !reviewComment.trim()}
+                    className="btn-primary w-full"
+                  >
+                    {savingReview ? "Posting feedback..." : "Post faculty feedback"}
+                  </button>
+                </form>
+
+                {activeSprint.reviews.length > 0 && (
+                  <div className="pt-3 border-t space-y-2.5" style={{ borderColor: "var(--border)" }}>
+                    <h3 className="text-xs font-semibold text-[#0F172A]">
+                      Posted remarks ({activeSprint.reviews.length})
+                    </h3>
+                    <ul className="divide-y text-xs" style={{ borderColor: "var(--border)" }}>
+                      {activeSprint.reviews.map((rev) => (
+                        <li key={rev.id} className="py-2 space-y-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-semibold text-[#0F172A]">
+                              {rev.displayName} ({rev.role === "faculty" ? "Faculty" : "Manager"})
+                            </span>
+                            <span className="font-mono-tabular" style={{ color: "var(--muted)" }}>
+                              {rev.createdAtFormatted}
+                            </span>
+                          </div>
+                          <p className="text-xs text-[#0F172A] leading-relaxed">{rev.comment}</p>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </div>
+            ) : (
             <form onSubmit={handleUpload} className="lg:col-span-6 hairline-card p-6 space-y-4">
               <div>
                 <h2 className="text-base font-semibold text-[#0F172A]">
@@ -1475,6 +1574,7 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
                 </>
               )}
             </form>
+            )}
 
             {/* Presentation Serial Manager */}
             <div className="lg:col-span-6 hairline-card p-6 space-y-4">
@@ -1751,6 +1851,29 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
               </table>
             </div>
           </section>
+
+          {!isFaculty && activeSprint.reviews.length > 0 && (
+            <section className="hairline-card p-6 space-y-3">
+              <h2 className="text-base font-semibold text-[#0F172A]">
+                Faculty &amp; reviewer feedback ({activeSprint.title})
+              </h2>
+              <ul className="divide-y text-sm" style={{ borderColor: "var(--border)" }}>
+                {activeSprint.reviews.map((rev) => (
+                  <li key={rev.id} className="py-3 space-y-1">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <span className="font-semibold text-[#0F172A]">
+                        {rev.displayName} ({rev.role === "faculty" ? "Faculty" : "Manager"})
+                      </span>
+                      <span className="font-mono-tabular" style={{ color: "var(--muted)" }}>
+                        {rev.createdAtFormatted}
+                      </span>
+                    </div>
+                    <p className="text-sm text-[#0F172A] leading-relaxed">{rev.comment}</p>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
         </>
       )}
 
@@ -1783,7 +1906,7 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
                   {memberErr}
                 </div>
               )}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <input
                   className="field-input text-xs"
                   value={newMemberName}
@@ -1795,7 +1918,7 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
                   className="field-input text-xs"
                   value={newMemberCode}
                   onChange={(e) => setNewMemberCode(e.target.value)}
-                  placeholder="Member ID"
+                  placeholder="Member / Faculty ID"
                   required
                 />
                 <input
@@ -1806,6 +1929,17 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
                   placeholder="Password"
                   required
                 />
+                <select
+                  aria-label="Member role"
+                  className="field-input text-xs"
+                  value={newMemberRole}
+                  onChange={(e) =>
+                    setNewMemberRole(e.target.value === "faculty" ? "faculty" : "member")
+                  }
+                >
+                  <option value="member">Member (Student)</option>
+                  <option value="faculty">Faculty Reviewer</option>
+                </select>
               </div>
               <div className="flex gap-2">
                 <button
@@ -1852,7 +1986,11 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
                       <span className="text-xs" style={{ color: "var(--muted)" }}>
-                        {m.role === "manager" ? "Project Manager" : "Member"}
+                        {m.role === "manager"
+                          ? "Project Manager"
+                          : m.role === "faculty"
+                          ? "Faculty Reviewer"
+                          : "Member"}
                       </span>
                       {canChangePassword && (
                         <button

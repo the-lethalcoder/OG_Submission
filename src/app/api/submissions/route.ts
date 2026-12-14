@@ -19,6 +19,12 @@ export async function POST(req: Request) {
     if (!session) {
       return NextResponse.json({ error: "Sign in to submit your video." }, { status: 401 });
     }
+    if (session.role === "faculty") {
+      return NextResponse.json(
+        { error: "Faculty accounts are reviewer-only and cannot submit sprint videos." },
+        { status: 403 }
+      );
+    }
 
     const body = await req.json();
     const sprintId = String(body.sprintId || "");

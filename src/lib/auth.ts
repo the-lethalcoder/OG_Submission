@@ -10,7 +10,7 @@ export interface SessionPayload {
   projectCode: string;
   memberCode: string;
   displayName: string;
-  role: "manager" | "member";
+  role: "manager" | "member" | "faculty";
   exp: number;
 }
 

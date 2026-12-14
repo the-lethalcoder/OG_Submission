@@ -15,7 +15,7 @@ export interface MemberSummary {
   id: string;
   memberCode: string;
   displayName: string;
-  role: "manager" | "member";
+  role: "manager" | "member" | "faculty";
   createdAt: string;
 }
 
@@ -25,7 +25,7 @@ export interface SubmissionItem {
   memberId: string;
   memberCode: string;
   displayName: string;
-  role: "manager" | "member";
+  role: "manager" | "member" | "faculty";
   sourceType: SubmissionSourceType;
   externalUrl: string;
   externalId: string;
@@ -45,7 +45,7 @@ export interface TransparencyRow {
   memberId: string;
   memberCode: string;
   displayName: string;
-  role: "manager" | "member";
+  role: "manager" | "member" | "faculty";
   submissionId: string | null;
   sourceType: SubmissionSourceType | null;
   presentationOrder: number | null;
@@ -54,6 +54,18 @@ export interface TransparencyRow {
   submittedAt: string | null;
   submittedAtGmt6: string;
   timingStatus: { label: string; state: "missing" | "submitted" | "on_time" | "late" };
+}
+
+export interface SprintReviewItem {
+  id: string;
+  sprintId: string;
+  memberId: string;
+  memberCode: string;
+  displayName: string;
+  role: "manager" | "member" | "faculty";
+  comment: string;
+  createdAt: string;
+  createdAtFormatted: string;
 }
 
 export interface SprintWorkspaceData {
@@ -68,6 +80,7 @@ export interface SprintWorkspaceData {
   lockAfterDeadline: boolean;
   submissions: SubmissionItem[];
   transparencyLedger: TransparencyRow[];
+  reviews: SprintReviewItem[];
 }
 
 export interface SubmissionLogEntry {
@@ -86,7 +99,7 @@ interface RawMemberRow {
   id: string;
   member_code: string;
   display_name: string;
-  role: "manager" | "member";
+  role: "manager" | "member" | "faculty";
   created_at: string;
 }
 
@@ -107,7 +120,7 @@ interface RawSubmissionRow {
   member_id: string;
   member_code: string;
   display_name: string;
-  role: "manager" | "member";
+  role: "manager" | "member" | "faculty";
   source_type: SubmissionSourceType;
   external_url: string;
   external_id: string;
@@ -119,6 +132,17 @@ interface RawSubmissionRow {
   presentation_order: number;
   note: string;
   submitted_at: string;
+}
+
+interface RawReviewRow {
+  id: string;
+  sprint_id: string;
+  member_id: string;
+  member_code: string;
+  display_name: string;
+  role: "manager" | "member" | "faculty";
+  comment: string;
+  created_at: string;
 }
 
 interface RawLogRow {
@@ -190,7 +214,20 @@ export async function getProjectWorkspace(
                 LIMIT 200
               ) lg),
              '[]'::json
-           ) AS logs
+           ) AS logs,
+           COALESCE(
+             (SELECT json_agg(rv ORDER BY rv.created_at DESC)
+              FROM (
+                SELECT r.id, r.sprint_id, r.member_id, m.member_code, m.display_name, m.role,
+                       r.comment, r.created_at
+                FROM sprint_reviews r
+                JOIN members m ON m.id = r.member_id
+                JOIN sprints sp ON sp.id = r.sprint_id
+                WHERE sp.project_id = p.id
+                ORDER BY r.created_at DESC
+              ) rv),
+             '[]'::json
+           ) AS reviews
          FROM projects p
          WHERE p.code = $1`,
         [code]
@@ -205,6 +242,7 @@ export async function getProjectWorkspace(
       const rawSprints = (row.sprints || []) as RawSprintRow[];
       const rawSubs = (row.submissions || []) as RawSubmissionRow[];
       const rawLogs = (row.logs || []) as RawLogRow[];
+      const rawReviews = (row.reviews || []) as RawReviewRow[];
 
       const members: MemberSummary[] = rawMembers.map((m) => ({
         id: m.id,
@@ -244,25 +282,44 @@ export async function getProjectWorkspace(
           });
 
         const subByMember = new Map(sprintSubs.map((s) => [s.memberId, s]));
-        const transparencyLedger: TransparencyRow[] = members.map((m) => {
-          const sub = subByMember.get(m.id);
-          return {
-            memberId: m.id,
-            memberCode: m.memberCode,
-            displayName: m.displayName,
-            role: m.role,
-            submissionId: sub?.id ?? null,
-            sourceType: sub?.sourceType ?? null,
-            presentationOrder: sub?.presentationOrder ?? null,
-            fileName: sub?.fileName ?? null,
-            durationSeconds: sub?.durationSeconds ?? null,
-            submittedAt: sub?.submittedAt ?? null,
-            submittedAtGmt6: sub ? sub.submittedAtGmt6 : "—",
-            timingStatus: sub
-              ? sub.timingStatus
-              : { label: "Pending submission", state: "missing" },
-          };
-        });
+        const transparencyLedger: TransparencyRow[] = members
+          .filter((m) => m.role !== "faculty" || subByMember.has(m.id))
+          .map((m) => {
+            const sub = subByMember.get(m.id);
+            return {
+              memberId: m.id,
+              memberCode: m.memberCode,
+              displayName: m.displayName,
+              role: m.role,
+              submissionId: sub?.id ?? null,
+              sourceType: sub?.sourceType ?? null,
+              presentationOrder: sub?.presentationOrder ?? null,
+              fileName: sub?.fileName ?? null,
+              durationSeconds: sub?.durationSeconds ?? null,
+              submittedAt: sub?.submittedAt ?? null,
+              submittedAtGmt6: sub ? sub.submittedAtGmt6 : "—",
+              timingStatus: sub
+                ? sub.timingStatus
+                : { label: "Pending submission", state: "missing" },
+            };
+          });
+
+        const sprintReviews: SprintReviewItem[] = rawReviews
+          .filter((r) => r.sprint_id === sp.id)
+          .map((r) => {
+            const iso = new Date(r.created_at).toISOString();
+            return {
+              id: r.id,
+              sprintId: r.sprint_id,
+              memberId: r.member_id,
+              memberCode: r.member_code,
+              displayName: r.display_name,
+              role: r.role,
+              comment: r.comment,
+              createdAt: iso,
+              createdAtFormatted: formatInTimeZone(iso, projectTz),
+            };
+          });
 
         return {
           id: sp.id,
@@ -276,6 +333,7 @@ export async function getProjectWorkspace(
           lockAfterDeadline: Boolean(sp.lock_after_deadline),
           submissions: sprintSubs,
           transparencyLedger,
+          reviews: sprintReviews,
         };
       });
 
@@ -348,7 +406,19 @@ async function getCachedWatchPayload(watchId: string) {
                 WHERE s.sprint_id = sp.id
               ) sub),
              '[]'::json
-           ) AS submissions
+           ) AS submissions,
+           COALESCE(
+             (SELECT json_agg(rv ORDER BY rv.created_at DESC)
+              FROM (
+                SELECT r.id, r.sprint_id, r.member_id, m.member_code, m.display_name, m.role,
+                       r.comment, r.created_at
+                FROM sprint_reviews r
+                JOIN members m ON m.id = r.member_id
+                WHERE r.sprint_id = sp.id
+                ORDER BY r.created_at DESC
+              ) rv),
+             '[]'::json
+           ) AS reviews
          FROM sprints sp
          JOIN projects p ON p.id = sp.project_id
          WHERE sp.watch_id = $1`,
@@ -364,6 +434,7 @@ async function getCachedWatchPayload(watchId: string) {
       const deadlineIso = sp.deadline_at ? new Date(sp.deadline_at).toISOString() : null;
       const rawMembers = (sp.members || []) as RawMemberRow[];
       const rawSubs = (sp.submissions || []) as RawSubmissionRow[];
+      const rawReviews = (sp.reviews || []) as RawReviewRow[];
 
       const r2KeyMap: Record<string, string> = {};
       const isPublic = Boolean(sp.is_public);
@@ -404,23 +475,40 @@ async function getCachedWatchPayload(watchId: string) {
       );
 
       const clipByMember = new Map(clips.map((c) => [c.memberId, c]));
-      const transparencyLedger: TransparencyRow[] = rawMembers.map((m) => {
-        const clip = clipByMember.get(m.id);
+      const transparencyLedger: TransparencyRow[] = rawMembers
+        .filter((m) => m.role !== "faculty" || clipByMember.has(m.id))
+        .map((m) => {
+          const clip = clipByMember.get(m.id);
+          return {
+            memberId: m.id,
+            memberCode: m.member_code,
+            displayName: m.display_name,
+            role: m.role,
+            submissionId: clip?.id ?? null,
+            sourceType: clip?.sourceType ?? null,
+            presentationOrder: clip?.presentationOrder ?? null,
+            fileName: clip?.fileName ?? null,
+            durationSeconds: clip?.durationSeconds ?? null,
+            submittedAt: clip?.submittedAt ?? null,
+            submittedAtGmt6: clip ? clip.submittedAtGmt6 : "—",
+            timingStatus: clip
+              ? clip.timingStatus
+              : { label: "Pending submission", state: "missing" },
+          };
+        });
+
+      const reviews: SprintReviewItem[] = rawReviews.map((r) => {
+        const iso = new Date(r.created_at).toISOString();
         return {
-          memberId: m.id,
-          memberCode: m.member_code,
-          displayName: m.display_name,
-          role: m.role,
-          submissionId: clip?.id ?? null,
-          sourceType: clip?.sourceType ?? null,
-          presentationOrder: clip?.presentationOrder ?? null,
-          fileName: clip?.fileName ?? null,
-          durationSeconds: clip?.durationSeconds ?? null,
-          submittedAt: clip?.submittedAt ?? null,
-          submittedAtGmt6: clip ? clip.submittedAtGmt6 : "—",
-          timingStatus: clip
-            ? clip.timingStatus
-            : { label: "Pending submission", state: "missing" },
+          id: r.id,
+          sprintId: r.sprint_id,
+          memberId: r.member_id,
+          memberCode: r.member_code,
+          displayName: r.display_name,
+          role: r.role,
+          comment: r.comment,
+          createdAt: iso,
+          createdAtFormatted: formatInTimeZone(iso, projectTz),
         };
       });
 
@@ -440,6 +528,7 @@ async function getCachedWatchPayload(watchId: string) {
         deadlineAtGmt6: formatInTimeZone(deadlineIso, projectTz),
         clips,
         transparencyLedger,
+        reviews,
         r2KeyMap,
       };
     },

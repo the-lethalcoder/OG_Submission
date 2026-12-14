@@ -14,6 +14,7 @@ interface MemberInput {
   memberCode: string;
   displayName: string;
   password: string;
+  role?: "member" | "faculty";
 }
 
 export async function POST(req: Request) {
@@ -65,8 +66,9 @@ export async function POST(req: Request) {
           { status: 400 }
         );
       }
+      const role = m?.role === "faculty" ? "faculty" : "member";
       seenCodes.add(key);
-      cleanedMembers.push({ memberCode: code, displayName: name, password: pass });
+      cleanedMembers.push({ memberCode: code, displayName: name, password: pass, role });
     }
 
     await ensureSchema();
@@ -111,8 +113,8 @@ export async function POST(req: Request) {
       for (const m of cleanedMembers) {
         await client.query(
           `INSERT INTO members (project_id, member_code, display_name, role, password_hash)
-           VALUES ($1, $2, $3, 'member', $4)`,
-          [project.id, m.memberCode, m.displayName, hashPassword(m.password)]
+           VALUES ($1, $2, $3, $4, $5)`,
+          [project.id, m.memberCode, m.displayName, m.role || "member", hashPassword(m.password)]
         );
       }
 
