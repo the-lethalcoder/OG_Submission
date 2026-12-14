@@ -981,9 +981,9 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
       : "Member";
 
   return (
-    <div className="max-w-[1180px] mx-auto px-4 sm:px-6 py-8 space-y-7 animate-studio-enter">
+    <div className="max-w-[1180px] mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6 animate-studio-enter">
       {/* Project Header */}
-      <section className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+      <section className="flex flex-col sm:flex-row sm:items-end justify-between gap-3.5">
         <div className="space-y-1.5">
           <div className="flex items-center gap-2.5 flex-wrap">
             <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-[var(--ink)]">
@@ -1019,8 +1019,8 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
           )}
         </div>
 
-        <div className="flex flex-col sm:items-end gap-2">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[var(--surface)] border border-[var(--border)] text-xs sm:text-sm shadow-xs">
+        <div className="flex flex-col items-start sm:items-end gap-2.5">
+          <div className="inline-flex w-fit max-w-full flex-wrap items-center gap-x-2 gap-y-0.5 px-3 py-1.5 rounded-full bg-[var(--surface)] border border-[var(--border)] text-xs sm:text-sm shadow-xs">
             <span
               className="w-2 h-2 rounded-full shrink-0"
               style={{ background: roleDotColor }}
@@ -1032,14 +1032,14 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
             <span className="font-medium text-[var(--muted)]">{roleLabel}</span>
           </div>
           <div className="flex items-center gap-2 text-xs" style={{ color: "var(--muted)" }}>
-            <span>Timezone:</span>
+            <span className="shrink-0">Timezone:</span>
             {isManager ? (
               <select
                 aria-label="Project timezone"
                 value={workspace.project.timezone}
                 disabled={updatingTz}
                 onChange={(e) => handleChangeTimezone(e.target.value)}
-                className="field-input text-xs py-1 px-2.5 w-auto font-mono-tabular"
+                className="field-input text-xs py-1.5 px-2.5 w-auto max-w-full font-mono-tabular"
               >
                 {TIMEZONE_OPTIONS.map((opt) => (
                   <option key={opt.value} value={opt.value}>
@@ -1139,34 +1139,58 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
         </div>
       </section>
 
-      {/* Scrollable Sprint Pill Tabs */}
-      <section className="flex items-center justify-between flex-wrap gap-3">
-        <div className="flex items-center gap-2 overflow-x-auto pb-1 max-w-full">
+      {/* Mobile 2-Column Sprint Grid / Desktop Pill Strip */}
+      <section className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="grid grid-cols-2 gap-2.5 w-full sm:flex sm:flex-wrap sm:items-center sm:gap-2 sm:w-auto">
           {workspace.sprints.map((sp) => {
             const active = sp.id === activeSprint?.id;
+            const completionPct = Math.min(
+              100,
+              Math.round((sp.submissions.length / Math.max(1, presentingMemberCount)) * 100)
+            );
             return (
               <button
                 key={sp.id}
                 type="button"
                 onClick={() => handleSelectSprint(sp.id)}
-                className="px-3.5 py-2 rounded-xl text-sm font-semibold border cursor-pointer transition-all whitespace-nowrap flex items-center gap-2 shrink-0"
+                className="px-3.5 py-2.5 sm:py-2 rounded-xl text-sm font-semibold border cursor-pointer transition-all flex flex-col items-stretch sm:flex-row sm:items-center gap-2 sm:shrink-0 min-w-0 text-left"
                 style={{
                   background: active ? "var(--accent)" : "var(--surface)",
                   color: active ? "#ffffff" : "var(--ink)",
                   borderColor: active ? "var(--accent)" : "var(--border)",
-                  boxShadow: active ? "0 2px 8px rgba(0, 82, 255, 0.22)" : "none",
+                  boxShadow: active ? "0 2px 8px rgba(59, 130, 246, 0.24)" : "none",
                 }}
               >
-                <span>{sp.title}</span>
-                <span
-                  className="text-xs font-mono-tabular px-1.5 py-0.5 rounded-md"
+                <div className="flex items-center justify-between gap-2 w-full sm:w-auto min-w-0">
+                  <span className="truncate">{sp.title}</span>
+                  <span
+                    className="text-xs font-mono-tabular px-1.5 py-0.5 rounded-md shrink-0"
+                    style={{
+                      background: active ? "rgba(255,255,255,0.2)" : "var(--surface-subtle)",
+                      color: active ? "#ffffff" : "var(--muted)",
+                    }}
+                  >
+                    {sp.submissions.length}/{presentingMemberCount}
+                  </span>
+                </div>
+                <div
+                  className="sm:hidden w-full h-1 rounded-full overflow-hidden"
                   style={{
-                    background: active ? "rgba(255,255,255,0.2)" : "var(--surface-subtle)",
-                    color: active ? "#ffffff" : "var(--muted)",
+                    background: active ? "rgba(255,255,255,0.25)" : "var(--surface-subtle)",
                   }}
                 >
-                  {sp.submissions.length}/{presentingMemberCount}
-                </span>
+                  <div
+                    className="h-full rounded-full transition-all"
+                    style={{
+                      width: `${completionPct}%`,
+                      background: active
+                        ? "#ffffff"
+                        : completionPct === 100
+                        ? "var(--ok)"
+                        : "var(--accent)",
+                    }}
+                  />
+                </div>
               </button>
             );
           })}
@@ -1177,7 +1201,9 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
                 setSprintErr("");
                 setShowAddSprint((v) => !v);
               }}
-              className="btn-secondary text-sm py-2 px-3.5 whitespace-nowrap shrink-0"
+              className={`btn-secondary text-sm py-2.5 sm:py-2 px-3.5 whitespace-nowrap sm:shrink-0 ${
+                workspace.sprints.length % 2 === 0 ? "col-span-2 sm:w-auto" : "h-full"
+              }`}
             >
               + Add sprint
             </button>
@@ -2118,7 +2144,7 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
       {/* Team Members & Audit Activity */}
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         <div className="lg:col-span-6 hairline-card p-6 space-y-4">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-base font-semibold text-[var(--ink)]">
               Team &amp; faculty ({workspace.members.length})
             </h2>
@@ -2203,8 +2229,8 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
               const canChangePassword = isManager || m.id === currentUser.memberId;
               const isEditingPass = editingPassMemberId === m.id;
               return (
-                <li key={m.id} className="py-2.5 space-y-2.5">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
+                <li key={m.id} className="py-3 space-y-2.5">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                     <div className="flex items-center gap-2.5 min-w-0">
                       <span className="avatar-chip text-[11px]">
                         {getInitials(m.displayName)}
@@ -2227,7 +2253,7 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
                         )}
                       </div>
                     </div>
-                    <div className="flex items-center gap-2 shrink-0">
+                    <div className="flex items-center justify-between sm:justify-end gap-2 w-full sm:w-auto pl-[42px] sm:pl-0 shrink-0">
                       <span
                         className="inline-flex items-center gap-1.5 text-xs font-medium px-2 py-0.5 rounded-full border"
                         style={
