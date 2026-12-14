@@ -657,7 +657,24 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
       setNewMemberPass("");
       setNewMemberRole("member");
       setShowAddMember(false);
+      if (data.member) {
+        setWorkspace((prev) => ({
+          ...prev,
+          members: [
+            ...prev.members,
+            {
+              id: data.member.id,
+              memberCode: data.member.member_code,
+              displayName: data.member.display_name,
+              role: data.member.role,
+              createdAt: data.member.created_at,
+            },
+          ],
+        }));
+      }
       await refreshWorkspace();
+    } catch {
+      setMemberErr("Network error while adding member.");
     } finally {
       setAddingMember(false);
     }
@@ -1882,7 +1899,7 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
         <div className="lg:col-span-6 hairline-card p-6 space-y-4">
           <div className="flex items-center justify-between">
             <h2 className="text-base font-semibold text-[#0F172A]">
-              Project members ({workspace.members.length})
+              Team &amp; faculty ({workspace.members.length})
             </h2>
             {isManager && (
               <button
@@ -1890,7 +1907,7 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
                 onClick={() => setShowAddMember((v) => !v)}
                 className="btn-secondary text-xs py-1 px-2.5"
               >
-                + Add member
+                + Add member / faculty
               </button>
             )}
           </div>
