@@ -114,67 +114,17 @@ export default function HomePortal({
   }
 
   return (
-    <div className="max-w-[1180px] mx-auto px-4 sm:px-6 py-8 sm:py-12 space-y-10 animate-studio-enter">
-      {/* Broadcast Studio Hero */}
-      <section className="max-w-[74ch] space-y-5">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full border text-xs font-medium bg-[var(--surface)] border-[var(--border)] text-[var(--ink)] shadow-xs">
-            <span className="w-2 h-2 rounded-full bg-[var(--accent)] animate-live-pulse" aria-hidden="true" />
-            Broadcast Screening Studio
-          </div>
-
+    <div className="max-w-[1180px] mx-auto px-4 sm:px-6 py-8 sm:py-12 space-y-10">
+      {/* Hero */}
+      <section className="max-w-[74ch] space-y-4">
           <h1 className="text-3xl sm:text-5xl font-bold tracking-tight text-[var(--ink)] leading-[1.08]">
-            Sprint video submissions with full timing transparency
+            Sprint video submissions with timing transparency
           </h1>
 
           <p className="text-base sm:text-lg leading-relaxed max-w-[60ch]" style={{ color: "var(--muted)" }}>
-            Create a project, assign member and faculty credentials, collect sprint demos via R2,
-            YouTube, or Drive with exact timestamp logs, and share one unified sequential watch link.
+            Create a project, give each member and faculty reviewer a login, collect sprint videos via R2,
+            YouTube, or Drive with exact timestamp logs, and share one sequential watch link.
           </p>
-
-          <div className="flex flex-wrap items-center gap-2 pt-1 text-xs font-medium">
-            <span
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border"
-              style={{
-                background: "var(--accent-soft)",
-                borderColor: "var(--accent-border)",
-                color: "var(--accent-ink)",
-              }}
-            >
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true">
-                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                <polyline points="17 8 12 3 7 8" />
-                <line x1="12" y1="3" x2="12" y2="15" />
-              </svg>
-              R2 / YouTube / Drive
-            </span>
-            <span
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border"
-              style={{
-                background: "var(--surface)",
-                borderColor: "var(--border)",
-                color: "var(--ink)",
-              }}
-            >
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true">
-                <circle cx="12" cy="12" r="9" />
-                <polyline points="12 7 12 12 15.5 14" />
-              </svg>
-              Timezone-locked audit logs
-            </span>
-            <span
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border"
-              style={{
-                background: "var(--surface)",
-                borderColor: "var(--border)",
-                color: "var(--ink)",
-              }}
-            >
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true">
-                <polygon points="6 4 20 12 6 20 6 4" />
-              </svg>
-              Sequential team player
-            </span>
-          </div>
 
           {session && (
             <div className="pt-1 flex flex-wrap items-center gap-3">
@@ -237,7 +187,7 @@ export default function HomePortal({
           {tab === "signin" ? (
             <MemberLoginCard prefillProjectCode={selectedProjectCode} />
           ) : (
-            <form onSubmit={handleCreateProject} className="studio-panel p-5 sm:p-6 space-y-6 animate-studio-enter">
+            <form onSubmit={handleCreateProject} className="studio-panel p-5 sm:p-6 space-y-6">
               <div>
                 <h2 className="text-lg sm:text-xl font-bold tracking-tight text-[var(--ink)]">
                   Create a sprint project
@@ -260,7 +210,7 @@ export default function HomePortal({
                 </div>
                 <div>
                   <p className="text-base sm:text-lg font-bold tracking-tight text-[var(--ink)]">
-                    Save &amp; share your Project Code and Member IDs
+                    Save and share your Project Code and Member IDs
                   </p>
                   <p className="text-xs sm:text-sm mt-0.5" style={{ color: "var(--accent-ink)" }}>
                     Every member must remember the Project Code and their own Member ID to log in later.
@@ -283,8 +233,8 @@ export default function HomePortal({
               )}
 
               <div className="space-y-4">
-                <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--muted)]">
-                  Project Details
+                <h3 className="text-sm font-semibold text-[var(--ink)]">
+                  Project details
                 </h3>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
@@ -351,8 +301,8 @@ export default function HomePortal({
                 className="pt-5 space-y-3"
                 style={{ borderTop: "1px solid var(--border)" }}
               >
-                <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--muted)]">
-                  Sprint Schedule
+                <h3 className="text-sm font-semibold text-[var(--ink)]">
+                  Sprint schedule
                 </h3>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                   <div>
@@ -397,7 +347,7 @@ export default function HomePortal({
 
               <div className="pt-5 space-y-3" style={{ borderTop: "1px solid var(--border)" }}>
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--muted)]">
+                  <h3 className="text-sm font-semibold text-[var(--ink)]">
                     Project manager credentials
                   </h3>
                   <span className="text-xs" style={{ color: "var(--muted)" }}>
@@ -432,7 +382,7 @@ export default function HomePortal({
 
               <div className="pt-5 space-y-3" style={{ borderTop: "1px solid var(--border)" }}>
                 <div className="flex items-center justify-between">
-                  <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--muted)]">
+                  <h3 className="text-sm font-semibold text-[var(--ink)]">
                     Project members &amp; faculty
                   </h3>
                   <button
@@ -511,10 +461,9 @@ export default function HomePortal({
                       Save your Project Code &amp; Member IDs
                     </p>
                     <p className="text-xs mt-0.5" style={{ color: "var(--muted)" }}>
-                      Once created, every member needs the Project Code, their Member ID, and
-                      password to sign in. There is no self-service password reset — lost codes
-                      must be recovered through the project manager. Make sure they&apos;re saved
-                      before continuing.
+                      Every member needs the Project Code, their Member ID, and password to sign in.
+                      There is no self-service password reset; lost codes must be recovered through
+                      the project manager.
                     </p>
                   </div>
                 </label>
@@ -594,11 +543,9 @@ export default function HomePortal({
                             </span>
                           )}
                         </div>
-                        <div className="flex items-center gap-2 text-[11px] font-mono-tabular mt-0.5" style={{ color: "var(--muted)" }}>
+                        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] font-mono-tabular mt-0.5" style={{ color: "var(--muted)" }}>
                           <span className="truncate">{p.code}</span>
-                          <span>·</span>
                           <span>{p.sprintCount} sprints</span>
-                          <span>·</span>
                           <span>{p.submissionCount} clips</span>
                         </div>
                       </div>
@@ -610,17 +557,7 @@ export default function HomePortal({
           )}
 
           <form onSubmit={handleOpenWatch} className="hairline-card p-5 space-y-3">
-            <div className="flex items-center gap-2">
-              <div
-                className="w-7 h-7 rounded-lg text-white flex items-center justify-center shrink-0"
-                style={{ background: "var(--accent)" }}
-              >
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                  <polygon points="6 4 20 12 6 20 6 4" />
-                </svg>
-              </div>
-              <h2 className="text-base font-bold text-[var(--ink)]">Watch a presentation</h2>
-            </div>
+            <h2 className="text-base font-bold text-[var(--ink)]">Watch a presentation</h2>
             <p className="text-sm" style={{ color: "var(--muted)" }}>
               Paste a sprint watch link or 11-character ID to play all team videos in order.
             </p>
@@ -642,7 +579,7 @@ export default function HomePortal({
                 "Project manager creates the project with member & faculty IDs and passwords.",
                 "Each member logs in and uploads their sprint video (timestamped in the project timezone).",
                 "Manager sets the presentation serial and Public/Private link status.",
-                "One unified link plays every member's video back to back.",
+                "One watch link plays every member's video back to back.",
               ].map((stepText, idx) => (
                 <li key={idx} className="flex items-start gap-2.5">
                   <span

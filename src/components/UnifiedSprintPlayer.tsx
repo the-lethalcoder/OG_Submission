@@ -386,13 +386,13 @@ export default function UnifiedSprintPlayer({
   }
 
   return (
-    <div className="max-w-[1240px] mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6 animate-studio-enter">
-      {/* Theme-Aware Screening Header */}
+    <div className="max-w-[1240px] mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6">
+      {/* Watch Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="space-y-1.5 min-w-0">
           <div className="flex items-center gap-2.5 flex-wrap">
             <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[var(--ink)]">
-              {projectName} — {sprintTitle}
+              {projectName}: {sprintTitle}
             </h1>
             <span
               className="inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-0.5 rounded-full border"
@@ -415,13 +415,18 @@ export default function UnifiedSprintPlayer({
                 style={{ background: isPublic ? "var(--ok)" : "var(--warn)" }}
                 aria-hidden="true"
               />
-              {isPublic ? "Public reel" : "Private (members only)"}
+              {isPublic ? "Public" : "Private (members only)"}
             </span>
           </div>
-          <p className="text-xs font-mono-tabular text-[var(--muted)]">
-            Watch ID: <span className="text-[var(--ink)] font-medium">{watchId}</span> · Deadline ({timezoneOffset}):{" "}
-            <span className="text-[var(--ink)] font-medium">{deadlineAtGmt6}</span>
-          </p>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-mono-tabular text-[var(--muted)]">
+            <span>
+              Watch ID: <span className="text-[var(--ink)] font-medium">{watchId}</span>
+            </span>
+            <span>
+              Deadline ({timezoneOffset}):{" "}
+              <span className="text-[var(--ink)] font-medium">{deadlineAtGmt6}</span>
+            </span>
+          </div>
         </div>
 
         <div className="flex items-center gap-2 shrink-0 flex-wrap">

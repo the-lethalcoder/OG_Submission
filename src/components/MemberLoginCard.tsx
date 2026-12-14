@@ -56,28 +56,12 @@ export default function MemberLoginCard({
   }
 
   return (
-    <form onSubmit={handleSubmit} className="studio-panel p-5 sm:p-6 space-y-5 animate-studio-enter">
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <h2 className="text-lg sm:text-xl font-bold tracking-tight text-[var(--ink)]">{heading}</h2>
-          <p className="text-sm mt-1" style={{ color: "var(--muted)" }}>
-            {subtitle}
-          </p>
-        </div>
-        <span
-          className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border shrink-0"
-          style={{
-            background: "var(--accent-soft)",
-            borderColor: "var(--accent-border)",
-            color: "var(--accent-ink)",
-          }}
-        >
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true">
-            <rect x="3" y="11" width="18" height="11" rx="2" />
-            <path d="M7 11V7a5 5 0 0 1 10 0v4" />
-          </svg>
-          Team access
-        </span>
+    <form onSubmit={handleSubmit} className="studio-panel p-5 sm:p-6 space-y-5">
+      <div>
+        <h2 className="text-lg sm:text-xl font-bold tracking-tight text-[var(--ink)]">{heading}</h2>
+        <p className="text-sm mt-1" style={{ color: "var(--muted)" }}>
+          {subtitle}
+        </p>
       </div>
 
       <div className="callout-banner px-4 py-3.5 flex items-start gap-3">
@@ -212,7 +196,7 @@ export default function MemberLoginCard({
             Signing in...
           </>
         ) : (
-          "Sign in to workspace"
+          "Sign in"
         )}
       </button>
     </form>

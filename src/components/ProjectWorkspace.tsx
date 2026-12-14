@@ -981,7 +981,7 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
       : "Member";
 
   return (
-    <div className="max-w-[1180px] mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6 animate-studio-enter">
+    <div className="max-w-[1180px] mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6">
       {/* Project Header */}
       <section className="flex flex-col sm:flex-row sm:items-end justify-between gap-3.5">
         <div className="space-y-1.5">
@@ -1111,7 +1111,7 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
             </button>
           </div>
           <p className="text-xs sm:text-sm font-medium" style={{ color: "var(--accent-ink)" }}>
-            Remember &amp; share this Project Code — every member needs it along with their Member ID ({currentUser.memberCode}) to sign in.
+            Save and share this Project Code. Every member needs it with their Member ID ({currentUser.memberCode}) to sign in.
           </p>
         </div>
 
@@ -1466,7 +1466,7 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
               <div className="lg:col-span-6 hairline-card p-6 space-y-4">
                 <div>
                   <h2 className="text-base font-semibold text-[var(--ink)]">
-                    Faculty review — {activeSprint.title}
+                    Faculty review ({activeSprint.title})
                   </h2>
                   <p className="text-sm mt-1" style={{ color: "var(--muted)" }}>
                     Watch all team clips in order and leave evaluation feedback for {activeSprint.title}.
@@ -1684,10 +1684,10 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
                       </div>
                       <div>
                         <p className="text-sm font-semibold text-[var(--ink)]">
-                          {isDragOver ? "Release to stage sprint video" : "Drop sprint video here"}
+                          {isDragOver ? "Drop video to upload" : "Drop sprint video here"}
                         </p>
                         <p className="text-xs mt-0.5" style={{ color: "var(--muted)" }}>
-                          or click to browse (MP4, WebM, MOV · multipart streaming ready)
+                          or click to browse (MP4, WebM, MOV)
                         </p>
                       </div>
                       <input
@@ -1841,7 +1841,7 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
                   <p className="text-sm mt-0.5" style={{ color: "var(--muted)" }}>
                     {isManager
                       ? "Arrange the exact order videos play one after another."
-                      : "Set by the project manager for the unified sprint player."}
+                      : "Set by the project manager for the sprint player."}
                   </p>
                 </div>
                 {isManager && orderDirty && (

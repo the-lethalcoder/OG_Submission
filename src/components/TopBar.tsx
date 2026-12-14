@@ -128,7 +128,7 @@ export default function TopBar({
             title={`Active timezone: ${timeZone}`}
           >
             <span
-              className="w-1.5 h-1.5 rounded-full shrink-0 animate-live-pulse"
+              className="w-1.5 h-1.5 rounded-full shrink-0"
               style={{ background: "#10b981" }}
               aria-hidden="true"
             />
@@ -209,7 +209,7 @@ export default function TopBar({
         }}
       >
         <span
-          className="w-1.5 h-1.5 rounded-full shrink-0 animate-live-pulse"
+          className="w-1.5 h-1.5 rounded-full shrink-0"
           style={{ background: "#10b981" }}
           aria-hidden="true"
         />
