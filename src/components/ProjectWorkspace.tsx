@@ -187,9 +187,40 @@ async function uploadMultipartToR2(params: {
   }
 }
 
+function getInitials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "?";
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+}
+
+function formatDeadlineCountdown(deadlineIso: string | null, nowMs: number): {
+  label: string;
+  tone: "ok" | "amber" | "warn" | "none";
+} | null {
+  if (!deadlineIso) return null;
+  const targetMs = new Date(deadlineIso).getTime();
+  if (!Number.isFinite(targetMs)) return null;
+  const diffMs = targetMs - nowMs;
+  const absMins = Math.floor(Math.abs(diffMs) / 60000);
+  const days = Math.floor(absMins / (60 * 24));
+  const hours = Math.floor((absMins % (60 * 24)) / 60);
+  const mins = absMins % 60;
+  const compact =
+    days > 0 ? `${days}d ${hours}h` : hours > 0 ? `${hours}h ${mins}m` : `${mins}m`;
+  if (diffMs <= 0) {
+    return { label: `Past due by ${compact}`, tone: "warn" };
+  }
+  if (diffMs <= 12 * 3600 * 1000) {
+    return { label: `Due in ${compact}`, tone: "amber" };
+  }
+  return { label: `Due in ${compact}`, tone: "ok" };
+}
+
 export default function ProjectWorkspace({ initialWorkspace, currentUser }: WorkspaceProps) {
   const router = useRouter();
   const [workspace, setWorkspace] = useState(initialWorkspace);
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const [selectedSprintId, setSelectedSprintId] = useState(() => {
     const withSubs = [...initialWorkspace.sprints]
       .reverse()
@@ -313,6 +344,11 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
   const [logPageSize, setLogPageSize] = useState(5);
 
   const tzLabel = workspace.project.timezoneOffset || "GMT+6";
+
+  useEffect(() => {
+    const id = window.setInterval(() => setNowMs(Date.now()), 30000);
+    return () => window.clearInterval(id);
+  }, []);
 
   useEffect(() => {
     window.dispatchEvent(
@@ -922,29 +958,51 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
   );
   const isSprintLocked = Boolean(activeSprint?.lockAfterDeadline && isDeadlinePassed);
 
+  const storagePct = Math.min(
+    100,
+    Math.round(
+      ((workspace.storage.usedBytes || 0) / Math.max(1, workspace.storage.maxBytes || 1)) * 100
+    )
+  );
+  const countdown = activeSprint
+    ? formatDeadlineCountdown(activeSprint.deadlineAt, nowMs)
+    : null;
+  const roleDotColor =
+    currentUser.role === "manager"
+      ? "var(--accent)"
+      : currentUser.role === "faculty"
+      ? "var(--faculty)"
+      : "var(--ok)";
+  const roleLabel =
+    currentUser.role === "manager"
+      ? "Project Manager"
+      : currentUser.role === "faculty"
+      ? "Faculty Reviewer"
+      : "Member";
+
   return (
-    <div className="max-w-[1140px] mx-auto px-4 sm:px-6 py-8 space-y-8">
+    <div className="max-w-[1180px] mx-auto px-4 sm:px-6 py-8 space-y-7 animate-studio-enter">
       {/* Project Header */}
       <section className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-        <div className="space-y-1">
+        <div className="space-y-1.5">
           <div className="flex items-center gap-2.5 flex-wrap">
-            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#0F172A]">
+            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-[var(--ink)]">
               {workspace.project.name}
             </h1>
             {isArchived && (
               <span
                 className="text-xs font-semibold px-2.5 py-1 rounded-full border"
                 style={{
-                  color: "#92400e",
-                  background: "#fef3c7",
-                  borderColor: "#fde68a",
+                  color: "var(--amber)",
+                  background: "var(--amber-bg)",
+                  borderColor: "var(--amber-border)",
                 }}
               >
                 Archived
               </span>
             )}
             <span
-              className="text-xs font-mono-tabular px-2.5 py-1 rounded-md border"
+              className="text-xs font-mono-tabular px-2.5 py-1 rounded-full border font-medium"
               style={{
                 borderColor: "var(--border)",
                 background: "var(--surface)",
@@ -955,16 +1013,23 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
             </span>
           </div>
           {workspace.project.description && (
-            <p className="text-sm" style={{ color: "var(--muted)" }}>
+            <p className="text-sm max-w-[65ch]" style={{ color: "var(--muted)" }}>
               {workspace.project.description}
             </p>
           )}
         </div>
 
         <div className="flex flex-col sm:items-end gap-2">
-          <div className="text-sm" style={{ color: "var(--muted)" }}>
-            Signed in as <strong className="text-[#0F172A]">{currentUser.displayName}</strong>{" "}
-            <span className="font-mono-tabular">({currentUser.memberCode})</span>
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[var(--surface)] border border-[var(--border)] text-xs sm:text-sm shadow-xs">
+            <span
+              className="w-2 h-2 rounded-full shrink-0"
+              style={{ background: roleDotColor }}
+              aria-hidden="true"
+            />
+            <span className="font-semibold text-[var(--ink)]">{currentUser.displayName}</span>
+            <span className="font-mono-tabular text-[var(--muted)]">({currentUser.memberCode})</span>
+            <span className="text-[var(--border-strong)]">·</span>
+            <span className="font-medium text-[var(--muted)]">{roleLabel}</span>
           </div>
           <div className="flex items-center gap-2 text-xs" style={{ color: "var(--muted)" }}>
             <span>Timezone:</span>
@@ -974,7 +1039,7 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
                 value={workspace.project.timezone}
                 disabled={updatingTz}
                 onChange={(e) => handleChangeTimezone(e.target.value)}
-                className="field-input text-xs py-1 px-2 w-auto font-mono-tabular"
+                className="field-input text-xs py-1 px-2.5 w-auto font-mono-tabular"
               >
                 {TIMEZONE_OPTIONS.map((opt) => (
                   <option key={opt.value} value={opt.value}>
@@ -983,7 +1048,7 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
                 ))}
               </select>
             ) : (
-              <span className="font-mono-tabular text-[#0F172A]">
+              <span className="font-mono-tabular font-medium text-[var(--ink)]">
                 {workspace.project.timezone} ({tzLabel})
               </span>
             )}
@@ -991,14 +1056,14 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
         </div>
       </section>
 
-      {/* Big Bold Project Code Reminder Banner */}
+      {/* Archived Read-Only Notice */}
       {isArchived && (
         <section
           className="px-5 py-4 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3"
           style={{
-            background: "#fffbeb",
-            borderColor: "#fde68a",
-            color: "#92400e",
+            background: "var(--amber-bg)",
+            borderColor: "var(--amber-border)",
+            color: "var(--amber)",
           }}
         >
           <div className="space-y-0.5">
@@ -1022,57 +1087,61 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
         </section>
       )}
 
-      <section
-        className="px-5 py-4 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-        style={{
-          background: "#eff6ff",
-          borderColor: "#bfdbfe",
-          color: "#0f172a",
-        }}
-      >
-        <div className="space-y-0.5">
-          <div className="text-base sm:text-lg font-bold tracking-tight flex items-center gap-2.5 flex-wrap">
+      {/* Hero Project Code & R2 Storage Meter */}
+      <section className="callout-banner px-5 py-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div className="space-y-1">
+          <div className="text-base sm:text-lg font-bold tracking-tight text-[var(--ink)] flex items-center gap-2.5 flex-wrap">
             <span>Project Code:</span>
             <code
-              className="text-lg sm:text-xl font-bold font-mono-tabular px-2.5 py-0.5 rounded-md border"
+              className="text-lg sm:text-xl font-bold font-mono-tabular px-3 py-0.5 rounded-lg border shadow-xs"
               style={{
-                background: "#ffffff",
-                borderColor: "#93c5fd",
-                color: "var(--accent)",
+                background: "var(--surface)",
+                borderColor: "var(--accent-border)",
+                color: "var(--accent-ink)",
               }}
             >
               {workspace.project.code}
             </code>
+            <button
+              type="button"
+              onClick={copyProjectCode}
+              className="btn-primary text-xs px-3 py-1.5 shrink-0"
+            >
+              {copiedCode ? "Copied code" : "Copy Project Code"}
+            </button>
           </div>
-          <p className="text-sm font-semibold" style={{ color: "#1e3a8a" }}>
+          <p className="text-xs sm:text-sm font-medium" style={{ color: "var(--accent-ink)" }}>
             Remember &amp; share this Project Code — every member needs it along with their Member ID ({currentUser.memberCode}) to sign in.
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <span
-            className="text-xs font-mono-tabular px-2.5 py-1.5 rounded-md border"
-            style={{
-              background: "#ffffff",
-              borderColor: "#93c5fd",
-              color: "#1e3a8a",
-            }}
-            title="Overall R2 storage cap across all projects"
-          >
-            Storage: {formatBytes(workspace.storage.usedBytes)} / {formatBytes(workspace.storage.maxBytes)}
-          </span>
-          <button
-            type="button"
-            onClick={copyProjectCode}
-            className="btn-primary text-xs px-3.5 py-2 shrink-0"
-          >
-            {copiedCode ? "Copied Project Code" : "Copy Project Code"}
-          </button>
+
+        <div
+          className="min-w-[230px] rounded-xl bg-[var(--surface)] border px-3.5 py-2.5 space-y-1.5"
+          style={{ borderColor: "var(--accent-border)" }}
+          title="Overall R2 storage cap across all projects"
+        >
+          <div className="flex items-center justify-between gap-3 text-xs">
+            <span className="font-semibold text-[var(--ink)]">R2 Storage Quota</span>
+            <span className="font-mono-tabular font-medium" style={{ color: "var(--accent-ink)" }}>
+              {formatBytes(workspace.storage.usedBytes)} / {formatBytes(workspace.storage.maxBytes)}
+            </span>
+          </div>
+          <div className="w-full h-2 rounded-full bg-[var(--surface-subtle)] overflow-hidden">
+            <div
+              className="h-full rounded-full transition-all duration-300"
+              style={{
+                width: `${storagePct}%`,
+                background:
+                  storagePct >= 90 ? "var(--warn)" : storagePct >= 75 ? "var(--amber)" : "var(--accent)",
+              }}
+            />
+          </div>
         </div>
       </section>
 
-      {/* Sprint Tabs */}
+      {/* Scrollable Sprint Pill Tabs */}
       <section className="flex items-center justify-between flex-wrap gap-3">
-        <div className="flex items-center gap-2 flex-wrap">
+        <div className="flex items-center gap-2 overflow-x-auto pb-1 max-w-full">
           {workspace.sprints.map((sp) => {
             const active = sp.id === activeSprint?.id;
             return (
@@ -1080,14 +1149,24 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
                 key={sp.id}
                 type="button"
                 onClick={() => handleSelectSprint(sp.id)}
-                className="px-3.5 py-1.5 rounded-lg text-sm font-medium border cursor-pointer transition-colors"
+                className="px-3.5 py-2 rounded-xl text-sm font-semibold border cursor-pointer transition-all whitespace-nowrap flex items-center gap-2 shrink-0"
                 style={{
                   background: active ? "var(--accent)" : "var(--surface)",
                   color: active ? "#ffffff" : "var(--ink)",
                   borderColor: active ? "var(--accent)" : "var(--border)",
+                  boxShadow: active ? "0 2px 8px rgba(0, 82, 255, 0.22)" : "none",
                 }}
               >
-                {sp.title} ({sp.submissions.length}/{presentingMemberCount})
+                <span>{sp.title}</span>
+                <span
+                  className="text-xs font-mono-tabular px-1.5 py-0.5 rounded-md"
+                  style={{
+                    background: active ? "rgba(255,255,255,0.2)" : "var(--surface-subtle)",
+                    color: active ? "#ffffff" : "var(--muted)",
+                  }}
+                >
+                  {sp.submissions.length}/{presentingMemberCount}
+                </span>
               </button>
             );
           })}
@@ -1098,7 +1177,7 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
                 setSprintErr("");
                 setShowAddSprint((v) => !v);
               }}
-              className="btn-secondary text-sm py-1.5 px-3"
+              className="btn-secondary text-sm py-2 px-3.5 whitespace-nowrap shrink-0"
             >
               + Add sprint
             </button>
@@ -1151,36 +1230,41 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
 
       {activeSprint && (
         <>
-          {/* Watch Link + Privacy + Deadline Bar */}
-          <section className="hairline-card p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-            <div className="space-y-1.5">
+          {/* Broadcast Control Strip: Watch Link + Deadline Countdown & Rules */}
+          <section className="studio-panel p-5 grid grid-cols-1 lg:grid-cols-12 gap-5 items-center">
+            <div className="lg:col-span-7 space-y-2.5">
               <div className="flex items-center gap-2.5 flex-wrap">
-                <span className="text-sm font-semibold text-[#0F172A]">
+                <span className="text-sm font-bold text-[var(--ink)]">
                   Presentation watch link
                 </span>
                 <span
-                  className="text-xs font-medium px-2 py-0.5 rounded-full border"
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-0.5 rounded-full border"
                   style={
                     activeSprint.isPublic
                       ? {
                           color: "var(--ok)",
                           background: "var(--ok-bg)",
-                          borderColor: "#bbf7d0",
+                          borderColor: "var(--ok-border)",
                         }
                       : {
                           color: "var(--warn)",
                           background: "var(--warn-bg)",
-                          borderColor: "#fecaca",
+                          borderColor: "var(--warn-border)",
                         }
                   }
                 >
+                  <span
+                    className="w-1.5 h-1.5 rounded-full"
+                    style={{ background: activeSprint.isPublic ? "var(--ok)" : "var(--warn)" }}
+                    aria-hidden="true"
+                  />
                   {activeSprint.isPublic ? "Public link" : "Private (members only)"}
                 </span>
               </div>
 
               <div className="flex items-center gap-2 flex-wrap">
                 <code
-                  className="text-xs sm:text-sm font-mono-tabular px-2.5 py-1 rounded border"
+                  className="text-xs sm:text-sm font-mono-tabular px-2.5 py-1.5 rounded-lg border"
                   style={{
                     borderColor: "var(--border)",
                     background: "var(--bg)",
@@ -1198,8 +1282,11 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
                 </button>
                 <Link
                   href={`/watch/${activeSprint.watchId}`}
-                  className="btn-primary text-xs py-1.5 px-3 no-underline"
+                  className="btn-primary text-xs py-1.5 px-3.5 no-underline"
                 >
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                    <polygon points="6 4 20 12 6 20 6 4" />
+                  </svg>
                   Open player
                 </Link>
                 {isManager && (
@@ -1221,8 +1308,7 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
                     type="button"
                     disabled={deletingSprint}
                     onClick={handleDeleteSprint}
-                    className="btn-secondary text-xs py-1.5 px-3"
-                    style={{ color: "var(--warn)", borderColor: "#fecaca" }}
+                    className="btn-danger text-xs py-1.5 px-3"
                   >
                     {deletingSprint ? "Deleting..." : "Delete sprint"}
                   </button>
@@ -1230,12 +1316,26 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
               </div>
             </div>
 
-            <div className="text-sm space-y-1">
-              <div style={{ color: "var(--muted)" }}>
-                Deadline ({tzLabel}):{" "}
-                <span className="font-mono-tabular text-[#0F172A]">
+            <div className="lg:col-span-5 text-sm space-y-2 lg:border-l lg:border-[var(--border)] lg:pl-5">
+              <div className="flex flex-wrap items-center gap-2">
+                <span style={{ color: "var(--muted)" }}>Deadline ({tzLabel}):</span>
+                <span className="font-mono-tabular font-semibold text-[var(--ink)]">
                   {activeSprint.deadlineAtGmt6}
                 </span>
+                {countdown && (
+                  <span
+                    className="text-xs font-mono-tabular font-semibold px-2 py-0.5 rounded-full border"
+                    style={
+                      countdown.tone === "warn"
+                        ? { color: "var(--warn)", background: "var(--warn-bg)", borderColor: "var(--warn-border)" }
+                        : countdown.tone === "amber"
+                        ? { color: "var(--amber)", background: "var(--amber-bg)", borderColor: "var(--amber-border)" }
+                        : { color: "var(--ok)", background: "var(--ok-bg)", borderColor: "var(--ok-border)" }
+                    }
+                  >
+                    {countdown.label}
+                  </span>
+                )}
               </div>
               {isManager && !editingDeadline && (
                 <button
@@ -1246,7 +1346,7 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
                     );
                     setEditingDeadline(true);
                   }}
-                  className="text-xs font-medium cursor-pointer bg-transparent border-0 p-0"
+                  className="text-xs font-semibold cursor-pointer bg-transparent border-0 p-0 hover:underline"
                   style={{ color: "var(--accent)" }}
                 >
                   Edit {tzLabel} deadline
@@ -1277,13 +1377,13 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
                 </form>
               )}
 
-              <div className="pt-2 flex flex-wrap items-center gap-2 text-xs">
+              <div className="pt-1 flex flex-wrap items-center gap-2 text-xs">
                 <span
-                  className="px-2 py-0.5 rounded-full border font-medium"
+                  className="px-2.5 py-0.5 rounded-full border font-medium"
                   style={
                     activeSprint.lockAfterDeadline
-                      ? { color: "var(--warn)", background: "var(--warn-bg)", borderColor: "#fecaca" }
-                      : { color: "var(--muted)", background: "var(--bg)", borderColor: "var(--border)" }
+                      ? { color: "var(--warn)", background: "var(--warn-bg)", borderColor: "var(--warn-border)" }
+                      : { color: "var(--muted)", background: "var(--surface-subtle)", borderColor: "var(--border)" }
                   }
                 >
                   {activeSprint.lockAfterDeadline
@@ -1303,7 +1403,7 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
               </div>
 
               {isManager && (
-                <div className="pt-2 flex flex-wrap items-center gap-3 text-xs">
+                <div className="pt-1 flex flex-wrap items-center gap-3 text-xs">
                   <span style={{ color: "var(--muted)" }}>Allowed uploads:</span>
                   {(
                     [
@@ -1316,10 +1416,11 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
                     return (
                       <label
                         key={opt.id}
-                        className="inline-flex items-center gap-1.5 cursor-pointer text-[#0F172A]"
+                        className="inline-flex items-center gap-1.5 cursor-pointer text-[var(--ink)] font-medium"
                       >
                         <input
                           type="checkbox"
+                          className="accent-[var(--accent)]"
                           checked={checked}
                           disabled={updatingSprintRules}
                           onChange={() => handleToggleSource(opt.id)}
@@ -1338,7 +1439,7 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
             {isFaculty ? (
               <div className="lg:col-span-6 hairline-card p-6 space-y-4">
                 <div>
-                  <h2 className="text-base font-semibold text-[#0F172A]">
+                  <h2 className="text-base font-semibold text-[var(--ink)]">
                     Faculty review — {activeSprint.title}
                   </h2>
                   <p className="text-sm mt-1" style={{ color: "var(--muted)" }}>
@@ -1353,7 +1454,7 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
                       style={{
                         color: "var(--warn)",
                         background: "var(--warn-bg)",
-                        borderColor: "#fecaca",
+                        borderColor: "var(--warn-border)",
                       }}
                     >
                       {reviewErr}
@@ -1378,21 +1479,21 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
 
                 {activeSprint.reviews.length > 0 && (
                   <div className="pt-3 border-t space-y-2.5" style={{ borderColor: "var(--border)" }}>
-                    <h3 className="text-xs font-semibold text-[#0F172A]">
+                    <h3 className="text-xs font-semibold text-[var(--ink)]">
                       Posted remarks ({activeSprint.reviews.length})
                     </h3>
                     <ul className="divide-y text-xs" style={{ borderColor: "var(--border)" }}>
                       {activeSprint.reviews.map((rev) => (
                         <li key={rev.id} className="py-2 space-y-1">
                           <div className="flex items-center justify-between gap-2">
-                            <span className="font-semibold text-[#0F172A]">
+                            <span className="font-semibold text-[var(--ink)]">
                               {rev.displayName} ({rev.role === "faculty" ? "Faculty" : "Manager"})
                             </span>
                             <span className="font-mono-tabular" style={{ color: "var(--muted)" }}>
                               {rev.createdAtFormatted}
                             </span>
                           </div>
-                          <p className="text-xs text-[#0F172A] leading-relaxed">{rev.comment}</p>
+                          <p className="text-xs text-[var(--ink)] leading-relaxed">{rev.comment}</p>
                         </li>
                       ))}
                     </ul>
@@ -1402,7 +1503,7 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
             ) : (
             <form onSubmit={handleUpload} className="lg:col-span-6 hairline-card p-6 space-y-4">
               <div>
-                <h2 className="text-base font-semibold text-[#0F172A]">
+                <h2 className="text-base font-semibold text-[var(--ink)]">
                   Submit your video for {activeSprint.title}
                 </h2>
                 <p className="text-sm mt-1" style={{ color: "var(--muted)" }}>
@@ -1414,7 +1515,7 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
                 <div
                   className="text-xs p-3.5 rounded-md border flex items-center justify-between gap-3"
                   style={{
-                    borderColor: "#bbf7d0",
+                    borderColor: "var(--ok-border)",
                     background: "var(--ok-bg)",
                     color: "var(--ok)",
                   }}
@@ -1433,8 +1534,7 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
                       type="button"
                       disabled={deletingSubId === mySubmission.id}
                       onClick={() => handleDeleteSubmission(mySubmission.id, mySubmission.fileName)}
-                      className="btn-secondary text-xs py-1 px-2 shrink-0"
-                      style={{ color: "var(--warn)", borderColor: "#fecaca" }}
+                      className="btn-danger text-xs py-1 px-2.5 shrink-0"
                     >
                       {deletingSubId === mySubmission.id ? "Deleting..." : "Delete"}
                     </button>
@@ -1448,7 +1548,7 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
                   style={{
                     color: "var(--warn)",
                     background: "var(--warn-bg)",
-                    borderColor: "#fecaca",
+                    borderColor: "var(--warn-border)",
                   }}
                 >
                   {uploadErr}
@@ -1461,7 +1561,7 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
                   style={{
                     color: "var(--ok)",
                     background: "var(--ok-bg)",
-                    borderColor: "#bbf7d0",
+                    borderColor: "var(--ok-border)",
                   }}
                 >
                   {uploadMsg}
@@ -1472,9 +1572,9 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
                 <div
                   className="text-sm p-4 rounded-lg border font-medium"
                   style={{
-                    color: "#92400e",
-                    background: "#fffbeb",
-                    borderColor: "#fde68a",
+                    color: "var(--amber)",
+                    background: "var(--amber-bg)",
+                    borderColor: "var(--amber-border)",
                   }}
                 >
                   This project is archived. Only the Project Manager can unarchive it before new videos can be submitted.
@@ -1485,7 +1585,7 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
                   style={{
                     color: "var(--warn)",
                     background: "var(--warn-bg)",
-                    borderColor: "#fecaca",
+                    borderColor: "var(--warn-border)",
                   }}
                 >
                   Submissions are locked because the {activeSprint.title} deadline ({activeSprint.deadlineAtGmt6}) has passed.
@@ -1537,23 +1637,33 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
                       onDragOver={handleDragOver}
                       onDragLeave={handleDragLeave}
                       onDrop={handleDrop}
-                      className={`hairline-card rounded-xl p-6 text-center flex flex-col items-center justify-center gap-3 cursor-pointer transition-colors ${
-                        isDragOver
-                          ? "border-accent bg-blue-50"
-                          : "border border-dashed border-border hover:border-accent"
+                      onClick={() => document.getElementById("video-file-input")?.click()}
+                      className={`rounded-xl p-6 text-center flex flex-col items-center justify-center gap-3 cursor-pointer transition-all ${
+                        isDragOver ? "dropzone-active" : "dropzone-idle"
                       }`}
-                      style={{
-                        borderColor: "var(--border)",
-                        background: "var(--surface)",
-                      }}
                     >
-                      <div className="text-2xl">⬇️</div>
-                      <p className="text-sm font-medium text-[#0F172A]">
-                        {isDragOver ? "Drop video here" : "Drop sprint video here"}
-                      </p>
-                      <p className="text-xs" style={{ color: "var(--muted)" }}>
-                        or click to browse (MP4, WebM, MOV)
-                      </p>
+                      <div
+                        className="w-11 h-11 rounded-full flex items-center justify-center border"
+                        style={{
+                          background: isDragOver ? "var(--accent)" : "var(--surface)",
+                          borderColor: isDragOver ? "var(--accent)" : "var(--border-strong)",
+                          color: isDragOver ? "#ffffff" : "var(--accent)",
+                        }}
+                      >
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" aria-hidden="true">
+                          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                          <polyline points="17 8 12 3 7 8" />
+                          <line x1="12" y1="3" x2="12" y2="15" />
+                        </svg>
+                      </div>
+                      <div>
+                        <p className="text-sm font-semibold text-[var(--ink)]">
+                          {isDragOver ? "Release to stage sprint video" : "Drop sprint video here"}
+                        </p>
+                        <p className="text-xs mt-0.5" style={{ color: "var(--muted)" }}>
+                          or click to browse (MP4, WebM, MOV · multipart streaming ready)
+                        </p>
+                      </div>
                       <input
                         id="video-file-input"
                         type="file"
@@ -1564,20 +1674,31 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
                       />
                       <button
                         type="button"
-                        onClick={() =>
-                          document.getElementById("video-file-input")?.click()
-                        }
-                        className="btn-secondary text-xs py-1.5 px-3 shrink-0"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          document.getElementById("video-file-input")?.click();
+                        }}
+                        className="btn-secondary text-xs py-1.5 px-3.5 shrink-0"
                       >
                         Browse files
                       </button>
                       {selectedFile && (
-                        <div className="flex items-center gap-2 text-xs font-mono-tabular" style={{ color: "var(--muted)" }}>
-                          {selectedFile.name} · {formatBytes(selectedFile.size)}
-                          <span className="w-px h-3 bg-border mx-2" />
-                          {formatBytes(
-                            workspace.storage.maxBytes - workspace.storage.usedBytes
-                          )} remaining of 5 GB
+                        <div
+                          className="flex flex-wrap items-center justify-center gap-2 text-xs font-mono-tabular px-3 py-1.5 rounded-lg bg-[var(--surface)] border text-[var(--ink)]"
+                          style={{ borderColor: "var(--accent-border)" }}
+                        >
+                          <span className="font-semibold truncate max-w-[220px]" style={{ color: "var(--accent)" }}>
+                            {selectedFile.name}
+                          </span>
+                          <span>·</span>
+                          <span>{formatBytes(selectedFile.size)}</span>
+                          <span className="text-[var(--muted)]">|</span>
+                          <span style={{ color: "var(--muted)" }}>
+                            {formatBytes(
+                              Math.max(0, workspace.storage.maxBytes - workspace.storage.usedBytes)
+                            )}{" "}
+                            left
+                          </span>
                         </div>
                       )}
                     </div>
@@ -1688,7 +1809,7 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
             <div className="lg:col-span-6 hairline-card p-6 space-y-4">
               <div className="flex items-center justify-between gap-2">
                 <div>
-                  <h2 className="text-base font-semibold text-[#0F172A]">
+                  <h2 className="text-base font-semibold text-[var(--ink)]">
                     Presentation serial order
                   </h2>
                   <p className="text-sm mt-0.5" style={{ color: "var(--muted)" }}>
@@ -1729,16 +1850,19 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
                     >
                       <div className="flex items-center gap-3 min-w-0">
                         <span
-                          className="w-7 h-7 rounded-md flex items-center justify-center text-xs font-mono-tabular font-semibold shrink-0"
-                          style={{ background: "var(--bg)", border: "1px solid var(--border)" }}
+                          className="w-7 h-7 rounded-lg flex items-center justify-center text-xs font-mono-tabular font-bold shrink-0"
+                          style={{ background: "var(--accent-soft)", color: "var(--accent)" }}
                         >
                           {idx + 1}
                         </span>
+                        <span className="avatar-chip text-[11px]">
+                          {getInitials(sub.displayName)}
+                        </span>
                         <div className="min-w-0">
-                          <div className="text-sm font-medium text-[#0F172A] truncate">
+                          <div className="text-sm font-semibold text-[var(--ink)] truncate">
                             {sub.displayName}{" "}
                             <span
-                              className="text-xs font-mono-tabular"
+                              className="text-xs font-mono-tabular font-normal"
                               style={{ color: "var(--muted)" }}
                             >
                               ({sub.memberCode})
@@ -1776,8 +1900,7 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
                             type="button"
                             disabled={deletingSubId === sub.id}
                             onClick={() => handleDeleteSubmission(sub.id, sub.fileName)}
-                            className="btn-secondary text-xs py-1 px-2"
-                            style={{ color: "var(--warn)", borderColor: "#fecaca" }}
+                            className="btn-danger text-xs py-1 px-2"
                             title="Delete this member's sprint video"
                           >
                             {deletingSubId === sub.id ? "..." : "Delete"}
@@ -1794,7 +1917,7 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
           {/* GMT+6 Submission Timing Transparency Ledger */}
           <section className="hairline-card overflow-hidden">
             <div className="px-4 sm:px-6 py-4" style={{ borderBottom: "1px solid var(--border)" }}>
-              <h2 className="text-base font-semibold text-[#0F172A]">
+              <h2 className="text-base font-semibold text-[var(--ink)]">
                 Submission timing transparency ({activeSprint.title})
               </h2>
               <p className="text-sm mt-0.5" style={{ color: "var(--muted)" }}>
@@ -1811,17 +1934,17 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
                     ? {
                         color: "var(--ok)",
                         background: "var(--ok-bg)",
-                        borderColor: "#bbf7d0",
+                        borderColor: "var(--ok-border)",
                       }
                     : row.timingStatus.state === "late"
                     ? {
                         color: "var(--warn)",
                         background: "var(--warn-bg)",
-                        borderColor: "#fecaca",
+                        borderColor: "var(--warn-border)",
                       }
                     : {
                         color: "var(--muted)",
-                        background: "var(--bg)",
+                        background: "var(--surface-subtle)",
                         borderColor: "var(--border)",
                       };
 
@@ -1834,13 +1957,13 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
                             className="text-xs font-mono-tabular font-semibold px-1.5 py-0.5 rounded border"
                             style={{
                               borderColor: "var(--border)",
-                              background: "var(--bg)",
+                              background: "var(--surface-subtle)",
                               color: "var(--muted)",
                             }}
                           >
                             {row.presentationOrder ? `#${row.presentationOrder}` : "—"}
                           </span>
-                          <span className="font-semibold text-[#0F172A] truncate">
+                          <span className="font-semibold text-[var(--ink)] truncate">
                             {row.displayName}
                           </span>
                         </div>
@@ -1865,11 +1988,11 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
                       style={{ color: "var(--muted)" }}
                     >
                       <div className="font-mono-tabular">
-                        Submitted: <span className="text-[#0F172A]">{row.submittedAtGmt6}</span>
+                        Submitted: <span className="text-[var(--ink)]">{row.submittedAtGmt6}</span>
                       </div>
                       <div className="truncate">
                         Video:{" "}
-                        <span className="text-[#0F172A]">
+                        <span className="text-[var(--ink)]">
                           {row.fileName
                             ? `${row.fileName}${row.durationSeconds ? ` (${formatDuration(row.durationSeconds)})` : ""}`
                             : "—"}
@@ -1888,7 +2011,7 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
                   <tr
                     className="text-xs font-semibold"
                     style={{
-                      background: "var(--bg)",
+                      background: "var(--surface-elevated)",
                       color: "var(--muted)",
                       borderBottom: "1px solid var(--border)",
                     }}
@@ -1908,32 +2031,39 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
                         ? {
                             color: "var(--ok)",
                             background: "var(--ok-bg)",
-                            borderColor: "#bbf7d0",
+                            borderColor: "var(--ok-border)",
                           }
                         : row.timingStatus.state === "late"
                         ? {
                             color: "var(--warn)",
                             background: "var(--warn-bg)",
-                            borderColor: "#fecaca",
+                            borderColor: "var(--warn-border)",
                           }
                         : {
                             color: "var(--muted)",
-                            background: "var(--bg)",
+                            background: "var(--surface-subtle)",
                             borderColor: "var(--border)",
                           };
 
                     return (
-                      <tr key={row.memberId}>
-                        <td className="py-3 px-4 font-mono-tabular text-xs whitespace-nowrap">
+                      <tr key={row.memberId} className="hover:bg-[var(--surface-elevated)] transition-colors">
+                        <td className="py-3 px-4 font-mono-tabular text-xs font-semibold whitespace-nowrap text-[var(--muted)]">
                           {row.presentationOrder ? `#${row.presentationOrder}` : "—"}
                         </td>
                         <td className="py-3 px-4">
-                          <div className="font-medium text-[#0F172A]">{row.displayName}</div>
-                          <div
-                            className="text-xs font-mono-tabular"
-                            style={{ color: "var(--muted)" }}
-                          >
-                            {row.memberCode} · {row.role === "manager" ? "Manager" : "Member"}
+                          <div className="flex items-center gap-2.5">
+                            <span className="avatar-chip text-[11px]">
+                              {getInitials(row.displayName)}
+                            </span>
+                            <div>
+                              <div className="font-semibold text-[var(--ink)]">{row.displayName}</div>
+                              <div
+                                className="text-xs font-mono-tabular"
+                                style={{ color: "var(--muted)" }}
+                              >
+                                {row.memberCode} · {row.role === "manager" ? "Manager" : "Member"}
+                              </div>
+                            </div>
                           </div>
                         </td>
                         <td className="py-3 px-4 whitespace-nowrap">
@@ -1962,21 +2092,21 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
 
           {!isFaculty && activeSprint.reviews.length > 0 && (
             <section className="hairline-card p-6 space-y-3">
-              <h2 className="text-base font-semibold text-[#0F172A]">
+              <h2 className="text-base font-semibold text-[var(--ink)]">
                 Faculty &amp; reviewer feedback ({activeSprint.title})
               </h2>
               <ul className="divide-y text-sm" style={{ borderColor: "var(--border)" }}>
                 {activeSprint.reviews.map((rev) => (
                   <li key={rev.id} className="py-3 space-y-1">
                     <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                      <span className="font-semibold text-[#0F172A]">
+                      <span className="font-semibold text-[var(--ink)]">
                         {rev.displayName} ({rev.role === "faculty" ? "Faculty" : "Manager"})
                       </span>
                       <span className="font-mono-tabular" style={{ color: "var(--muted)" }}>
                         {rev.createdAtFormatted}
                       </span>
                     </div>
-                    <p className="text-sm text-[#0F172A] leading-relaxed">{rev.comment}</p>
+                    <p className="text-sm text-[var(--ink)] leading-relaxed">{rev.comment}</p>
                   </li>
                 ))}
               </ul>
@@ -1989,7 +2119,7 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         <div className="lg:col-span-6 hairline-card p-6 space-y-4">
           <div className="flex items-center justify-between">
-            <h2 className="text-base font-semibold text-[#0F172A]">
+            <h2 className="text-base font-semibold text-[var(--ink)]">
               Team &amp; faculty ({workspace.members.length})
             </h2>
             {isManager && (
@@ -2075,25 +2205,39 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
               return (
                 <li key={m.id} className="py-2.5 space-y-2.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <span className="font-medium text-[#0F172A]">{m.displayName}</span>{" "}
-                      <span
-                        className="text-xs font-mono-tabular"
-                        style={{ color: "var(--muted)" }}
-                      >
-                        ({m.memberCode})
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span className="avatar-chip text-[11px]">
+                        {getInitials(m.displayName)}
                       </span>
-                      {passSuccessMemberId === m.id && (
+                      <div className="min-w-0">
+                        <span className="font-semibold text-[var(--ink)]">{m.displayName}</span>{" "}
                         <span
-                          className="ml-2 text-xs font-medium"
-                          style={{ color: "var(--ok)" }}
+                          className="text-xs font-mono-tabular"
+                          style={{ color: "var(--muted)" }}
                         >
-                          Password updated
+                          ({m.memberCode})
                         </span>
-                      )}
+                        {passSuccessMemberId === m.id && (
+                          <span
+                            className="ml-2 text-xs font-semibold"
+                            style={{ color: "var(--ok)" }}
+                          >
+                            Password updated
+                          </span>
+                        )}
+                      </div>
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
-                      <span className="text-xs" style={{ color: "var(--muted)" }}>
+                      <span
+                        className="inline-flex items-center gap-1.5 text-xs font-medium px-2 py-0.5 rounded-full border"
+                        style={
+                          m.role === "manager"
+                            ? { background: "var(--accent-soft)", borderColor: "var(--accent-border)", color: "var(--accent-ink)" }
+                            : m.role === "faculty"
+                            ? { background: "var(--faculty-bg)", borderColor: "var(--faculty-border)", color: "var(--faculty)" }
+                            : { background: "var(--surface-subtle)", borderColor: "var(--border)", color: "var(--muted)" }
+                        }
+                      >
                         {m.role === "manager"
                           ? "Project Manager"
                           : m.role === "faculty"
@@ -2179,7 +2323,7 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
         <div className="lg:col-span-6 hairline-card p-6 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <h2 className="text-base font-semibold text-[#0F172A]">
+              <h2 className="text-base font-semibold text-[var(--ink)]">
                 Submission audit log ({tzLabel})
               </h2>
               <span
@@ -2229,26 +2373,42 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
 
               return (
                 <>
-                  <ul className="divide-y text-xs space-y-1" style={{ borderColor: "var(--border)" }}>
-                    {visibleLogs.map((log) => (
-                      <li
-                        key={log.id}
-                        className="py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-1 sm:gap-2"
-                      >
-                        <div className="break-words">
-                          <span className="font-medium text-[#0F172A]">{log.displayName}</span>{" "}
-                          {log.action}{" "}
-                          <span className="font-mono-tabular break-all">{log.fileName}</span> in{" "}
-                          <span className="font-medium">{log.sprintTitle}</span>
-                        </div>
-                        <div
-                          className="font-mono-tabular shrink-0"
-                          style={{ color: "var(--muted)" }}
+                  <ul className="divide-y text-xs" style={{ borderColor: "var(--border)" }}>
+                    {visibleLogs.map((log) => {
+                      const isDeleteAction = log.action.toLowerCase().includes("delet");
+                      const isReplaceAction = log.action.toLowerCase().includes("replac");
+                      return (
+                        <li
+                          key={log.id}
+                          className="py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 sm:gap-2"
                         >
-                          {log.loggedAtGmt6}
-                        </div>
-                      </li>
-                    ))}
+                          <div className="break-words flex flex-wrap items-center gap-1.5">
+                            <span className="font-semibold text-[var(--ink)]">{log.displayName}</span>
+                            <span
+                              className="text-[11px] font-semibold px-1.5 py-0.5 rounded border"
+                              style={
+                                isDeleteAction
+                                  ? { color: "var(--warn)", background: "var(--warn-bg)", borderColor: "var(--warn-border)" }
+                                  : isReplaceAction
+                                  ? { color: "var(--amber)", background: "var(--amber-bg)", borderColor: "var(--amber-border)" }
+                                  : { color: "var(--ok)", background: "var(--ok-bg)", borderColor: "var(--ok-border)" }
+                              }
+                            >
+                              {log.action}
+                            </span>
+                            <span className="font-mono-tabular break-all text-[var(--ink)]">{log.fileName}</span>
+                            <span style={{ color: "var(--muted)" }}>in</span>
+                            <span className="font-semibold text-[var(--ink)]">{log.sprintTitle}</span>
+                          </div>
+                          <div
+                            className="font-mono-tabular shrink-0"
+                            style={{ color: "var(--muted)" }}
+                          >
+                            {log.loggedAtGmt6}
+                          </div>
+                        </li>
+                      );
+                    })}
                   </ul>
 
                   <div
@@ -2288,81 +2448,92 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
       </section>
 
       {isManager && (
-        <div className="space-y-4">
-          <section className="hairline-card p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+          <section className="studio-panel p-5 sm:p-6 flex flex-col justify-between gap-4">
             <div className="space-y-1">
-              <h2 className="text-base font-semibold text-[#0F172A]">
-                {isArchived ? "Unarchive project" : "Archive project"}
-              </h2>
+              <div className="flex items-center gap-2">
+                <span
+                  className="w-2 h-2 rounded-full"
+                  style={{ background: isArchived ? "var(--ok)" : "var(--amber)" }}
+                  aria-hidden="true"
+                />
+                <h2 className="text-base font-bold text-[var(--ink)]">
+                  {isArchived ? "Unarchive project" : "Archive project"}
+                </h2>
+              </div>
               <p className="text-sm" style={{ color: "var(--muted)" }}>
                 {isArchived
                   ? "Restore uploads, edits, and team management for this project."
                   : "Make this project read-only. Everyone can still sign in and watch, and only you (Project Manager) can unarchive it."}
               </p>
             </div>
-            <button
-              type="button"
-              disabled={togglingArchive}
-              onClick={handleToggleArchive}
-              className={isArchived ? "btn-primary text-sm px-3.5 py-2 shrink-0" : "btn-secondary text-sm px-3.5 py-2 shrink-0"}
-            >
-              {togglingArchive
-                ? "Updating..."
-                : isArchived
-                ? "Unarchive project"
-                : "Archive project"}
-            </button>
+            <div>
+              <button
+                type="button"
+                disabled={togglingArchive}
+                onClick={handleToggleArchive}
+                className={isArchived ? "btn-primary text-sm px-4 py-2" : "btn-secondary text-sm px-4 py-2"}
+              >
+                {togglingArchive
+                  ? "Updating..."
+                  : isArchived
+                  ? "Unarchive project"
+                  : "Archive project"}
+              </button>
+            </div>
           </section>
 
           <section
-            className="hairline-card p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
-            style={{ borderColor: "#fecaca" }}
+            className="studio-panel p-5 sm:p-6 flex flex-col justify-between gap-4"
+            style={{ borderColor: "var(--warn-border)", background: "var(--danger-card-bg)" }}
           >
-          <div className="space-y-1">
-            <h2 className="text-base font-semibold text-[#0F172A]">Delete project</h2>
-            <p className="text-sm" style={{ color: "var(--muted)" }}>
-              Permanently remove this project, all sprints, member credentials, and uploaded videos.
-            </p>
-            {deleteErr && (
-              <p className="text-xs font-medium" style={{ color: "var(--warn)" }}>
-                {deleteErr}
+            <div className="space-y-1">
+              <div className="flex items-center gap-2">
+                <span className="w-2 h-2 rounded-full" style={{ background: "var(--warn)" }} aria-hidden="true" />
+                <h2 className="text-base font-bold text-[var(--ink)]">Delete project</h2>
+              </div>
+              <p className="text-sm" style={{ color: "var(--muted)" }}>
+                Permanently remove this project, all sprints, member credentials, and uploaded videos.
               </p>
-            )}
-          </div>
+              {deleteErr && (
+                <p className="text-xs font-medium" style={{ color: "var(--warn)" }}>
+                  {deleteErr}
+                </p>
+              )}
+            </div>
 
-          <div className="flex items-center gap-2 shrink-0">
-            {!confirmDelete ? (
-              <button
-                type="button"
-                onClick={() => setConfirmDelete(true)}
-                className="btn-secondary text-sm px-3.5 py-2"
-                style={{ color: "var(--warn)", borderColor: "#fecaca" }}
-              >
-                Delete project
-              </button>
-            ) : (
-              <>
+            <div className="flex items-center gap-2 flex-wrap">
+              {!confirmDelete ? (
                 <button
                   type="button"
-                  disabled={deletingProject}
-                  onClick={handleDeleteProject}
-                  className="btn-primary text-sm px-3.5 py-2"
-                  style={{ background: "var(--warn)", borderColor: "var(--warn)" }}
+                  onClick={() => setConfirmDelete(true)}
+                  className="btn-danger text-sm px-4 py-2"
                 >
-                  {deletingProject ? "Deleting..." : "Confirm delete"}
+                  Delete project
                 </button>
-                <button
-                  type="button"
-                  disabled={deletingProject}
-                  onClick={() => setConfirmDelete(false)}
-                  className="btn-secondary text-sm px-3 py-2"
-                >
-                  Cancel
-                </button>
-              </>
-            )}
-          </div>
-        </section>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    disabled={deletingProject}
+                    onClick={handleDeleteProject}
+                    className="btn-primary text-sm px-4 py-2"
+                    style={{ background: "var(--warn)", borderColor: "var(--warn)" }}
+                  >
+                    {deletingProject ? "Deleting..." : "Confirm delete"}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={deletingProject}
+                    onClick={() => setConfirmDelete(false)}
+                    className="btn-secondary text-sm px-3.5 py-2"
+                  >
+                    Cancel
+                  </button>
+                </>
+              )}
+            </div>
+          </section>
         </div>
       )}
     </div>
