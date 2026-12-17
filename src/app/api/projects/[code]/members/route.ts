@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getSession, hashPassword } from "@/lib/auth";
+import { cacheBypassCookieConfig, getSession, hashPassword } from "@/lib/auth";
 import { ensureSchema, getPool, isProjectArchived } from "@/lib/db";
 import { invalidateProjectAndWatchCache } from "@/lib/project-queries";
 
@@ -62,7 +62,9 @@ export async function POST(
 
     invalidateProjectAndWatchCache({ projectCode: session.projectCode, projectsList: true });
 
-    return NextResponse.json({ member: inserted.rows[0] }, { status: 201 });
+    const res = NextResponse.json({ member: inserted.rows[0] }, { status: 201 });
+    res.cookies.set(cacheBypassCookieConfig());
+    return res;
   } catch (error) {
     const message = error instanceof Error ? error.message : "Failed to add member.";
     return NextResponse.json({ error: message }, { status: 500 });

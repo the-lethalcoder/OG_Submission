@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { generateWatchId, getSession } from "@/lib/auth";
+import { cacheBypassCookieConfig, generateWatchId, getSession } from "@/lib/auth";
 import { ensureSchema, getPool, isProjectArchived } from "@/lib/db";
 import { DEFAULT_TIMEZONE, zonedLocalToIso } from "@/lib/time";
 import { invalidateProjectAndWatchCache } from "@/lib/project-queries";
@@ -60,7 +60,9 @@ export async function POST(
       watchId: insRes.rows[0].watch_id,
     });
 
-    return NextResponse.json({ sprint: insRes.rows[0] }, { status: 201 });
+    const res = NextResponse.json({ sprint: insRes.rows[0] }, { status: 201 });
+    res.cookies.set(cacheBypassCookieConfig());
+    return res;
   } catch (error) {
     const message = error instanceof Error ? error.message : "Failed to create sprint.";
     return NextResponse.json({ error: message }, { status: 500 });

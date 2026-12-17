@@ -2,6 +2,7 @@ import crypto from "crypto";
 import { cookies } from "next/headers";
 
 const COOKIE_NAME = "og_sub_session";
+const CACHE_BYPASS_COOKIE = "og_fresh_until";
 const WATCH_ID_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-";
 
 export interface SessionPayload {
@@ -121,4 +122,32 @@ export function clearSessionCookieConfig() {
     path: "/",
     maxAge: 0,
   };
+}
+
+/**
+ * Sets a short-lived marker cookie after writes so subsequent page/API reads
+ * across different Vercel serverless instances bypass stale in-memory caches.
+ */
+export function cacheBypassCookieConfig(windowMs = 35_000) {
+  return {
+    name: CACHE_BYPASS_COOKIE,
+    value: String(Date.now() + windowMs),
+    httpOnly: true,
+    sameSite: "lax" as const,
+    secure: process.env.NODE_ENV === "production",
+    path: "/",
+    maxAge: Math.ceil(windowMs / 1000),
+  };
+}
+
+export async function shouldBypassReadCache(): Promise<boolean> {
+  try {
+    const store = await cookies();
+    const raw = store.get(CACHE_BYPASS_COOKIE)?.value;
+    if (!raw) return false;
+    const until = Number(raw);
+    return Number.isFinite(until) && until > Date.now();
+  } catch {
+    return false;
+  }
 }

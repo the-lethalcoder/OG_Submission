@@ -1,5 +1,5 @@
 import { notFound } from "next/navigation";
-import { getSession } from "@/lib/auth";
+import { getSession, shouldBypassReadCache } from "@/lib/auth";
 import { getProjectWorkspace } from "@/lib/project-queries";
 import MemberLoginCard from "@/components/MemberLoginCard";
 import ProjectWorkspace from "@/components/ProjectWorkspace";
@@ -13,7 +13,9 @@ export default async function ProjectPage({
 }) {
   const { code } = await params;
   const session = await getSession();
+  const fresh = await shouldBypassReadCache();
   const workspace = await getProjectWorkspace(code.toLowerCase(), {
+    fresh,
     viewer: session,
   });
   if (!workspace) {

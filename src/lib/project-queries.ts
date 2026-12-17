@@ -199,7 +199,7 @@ export async function getProjectWorkspace(
   const base = await cachedQuery({
     key: `workspace:${code}`,
     tags: [`project:${code}`],
-    memoryTtlMs: 30_000,
+    memoryTtlMs: 15_000,
     bypass: Boolean(options?.fresh),
     fetcher: async () => {
       await ensureSchema();
@@ -426,11 +426,12 @@ export async function getProjectWorkspace(
   };
 }
 
-async function getCachedWatchPayload(watchId: string) {
+async function getCachedWatchPayload(watchId: string, fresh = false) {
   return cachedQuery({
     key: `watch:${watchId}`,
     tags: [`watch:${watchId}`],
-    memoryTtlMs: 30_000,
+    memoryTtlMs: 15_000,
+    bypass: fresh,
     fetcher: async () => {
       await ensureSchema();
       const pool = getPool();
@@ -598,9 +599,10 @@ async function getCachedWatchPayload(watchId: string) {
 
 export async function getWatchPresentation(
   watchId: string,
-  viewer?: ReviewViewer | null
+  viewer?: ReviewViewer | null,
+  options?: { fresh?: boolean }
 ) {
-  const payload = await getCachedWatchPayload(watchId);
+  const payload = await getCachedWatchPayload(watchId, Boolean(options?.fresh));
   if (!payload) return null;
 
   const canView = payload.isPublic || (viewer && viewer.projectId === payload.projectId);
@@ -686,6 +688,7 @@ export interface ProjectListItem {
 export async function getManagerProjectList(params: {
   managerMemberCode: string;
   currentProjectId: string;
+  fresh?: boolean;
 }): Promise<ProjectListItem[]> {
   const normalizedCode = params.managerMemberCode.trim().toLowerCase();
   const currentProjectId = params.currentProjectId;
@@ -693,7 +696,8 @@ export async function getManagerProjectList(params: {
   return cachedQuery({
     key: `projects:manager:${normalizedCode}:${currentProjectId}`,
     tags: ["projects:list"],
-    memoryTtlMs: 30_000,
+    memoryTtlMs: 15_000,
+    bypass: Boolean(params.fresh),
     fetcher: async () => {
       await ensureSchema();
       const pool = getPool();

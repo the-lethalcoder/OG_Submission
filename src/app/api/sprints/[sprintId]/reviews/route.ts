@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getSession } from "@/lib/auth";
+import { cacheBypassCookieConfig, getSession } from "@/lib/auth";
 import { ensureSchema, getPool, isProjectArchived } from "@/lib/db";
 import { invalidateProjectAndWatchCache, type SprintReviewItem } from "@/lib/project-queries";
 import { DEFAULT_TIMEZONE, formatInTimeZone, isValidTimeZone } from "@/lib/time";
@@ -117,7 +117,9 @@ export async function POST(
       watchId,
     });
 
-    return NextResponse.json({ review }, { status: 201 });
+    const res = NextResponse.json({ review }, { status: 201 });
+    res.cookies.set(cacheBypassCookieConfig());
+    return res;
   } catch (error) {
     const message = error instanceof Error ? error.message : "Failed to save faculty feedback.";
     return NextResponse.json({ error: message }, { status: 500 });

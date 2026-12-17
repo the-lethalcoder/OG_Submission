@@ -547,6 +547,7 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
       setExternalDuration("");
       setNote("");
       setUploadPct(null);
+      setLogPage(1);
       await refreshWorkspace();
     } catch (err) {
       setUploadErr(err instanceof Error ? err.message : "Upload failed.");
@@ -946,6 +947,20 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
         setUploadErr(data.error || "Could not delete video.");
         return;
       }
+      setUploadMsg("");
+      setWorkspace((prev) => ({
+        ...prev,
+        sprints: prev.sprints.map((sp) =>
+          sp.id === activeSprint?.id
+            ? {
+                ...sp,
+                submissions: sp.submissions.filter((s) => s.id !== submissionId),
+              }
+            : sp
+        ),
+      }));
+      setOrderedSubs((prev) => prev.filter((s) => s.id !== submissionId));
+      setLogPage(1);
       await refreshWorkspace();
     } finally {
       setDeletingSubId(null);

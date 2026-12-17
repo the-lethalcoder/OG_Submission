@@ -1,5 +1,5 @@
 import { notFound } from "next/navigation";
-import { getSession } from "@/lib/auth";
+import { getSession, shouldBypassReadCache } from "@/lib/auth";
 import { getWatchPresentation } from "@/lib/project-queries";
 import MemberLoginCard from "@/components/MemberLoginCard";
 import UnifiedSprintPlayer from "@/components/UnifiedSprintPlayer";
@@ -13,7 +13,8 @@ export default async function WatchPage({
 }) {
   const { watchId } = await params;
   const session = await getSession();
-  const data = await getWatchPresentation(watchId, session);
+  const fresh = await shouldBypassReadCache();
+  const data = await getWatchPresentation(watchId, session, { fresh });
 
   if (!data) {
     notFound();

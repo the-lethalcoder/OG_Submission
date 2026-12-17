@@ -1,5 +1,10 @@
 import { NextResponse } from "next/server";
-import { clearSessionCookieConfig, getSession } from "@/lib/auth";
+import {
+  cacheBypassCookieConfig,
+  clearSessionCookieConfig,
+  getSession,
+  shouldBypassReadCache,
+} from "@/lib/auth";
 import { ensureSchema, getPool } from "@/lib/db";
 import {
   getProjectWorkspace,
@@ -8,13 +13,16 @@ import {
 import { deleteR2Object } from "@/lib/r2";
 import { getTimeZoneShortOffset, isValidTimeZone } from "@/lib/time";
 
+export const dynamic = "force-dynamic";
+
 export async function GET(
   req: Request,
   context: { params: Promise<{ code: string }> }
 ) {
   try {
     const { code } = await context.params;
-    const fresh = new URL(req.url).searchParams.get("fresh") === "1";
+    const fresh =
+      new URL(req.url).searchParams.get("fresh") === "1" || (await shouldBypassReadCache());
     const session = await getSession();
     const workspace = await getProjectWorkspace(code.toLowerCase(), {
       fresh,
@@ -32,7 +40,10 @@ export async function GET(
       );
     }
 
-    return NextResponse.json({ workspace, currentUser: session });
+    return NextResponse.json(
+      { workspace, currentUser: session },
+      { headers: { "Cache-Control": "no-store" } }
+    );
   } catch (error) {
     const message = error instanceof Error ? error.message : "Failed to load project.";
     return NextResponse.json({ error: message }, { status: 500 });
@@ -119,11 +130,13 @@ export async function PATCH(
       invalidateProjectAndWatchCache({ watchId: row.watch_id as string });
     }
 
-    return NextResponse.json({
+    const res = NextResponse.json({
       timezone: finalTz,
       timezoneOffset: getTimeZoneShortOffset(finalTz),
       isArchived: finalArchived,
     });
+    res.cookies.set(cacheBypassCookieConfig());
+    return res;
   } catch (error) {
     const message = error instanceof Error ? error.message : "Failed to update project settings.";
     return NextResponse.json({ error: message }, { status: 500 });
@@ -194,6 +207,7 @@ export async function DELETE(
 
     const res = NextResponse.json({ ok: true });
     res.cookies.set(clearSessionCookieConfig());
+    res.cookies.set(cacheBypassCookieConfig());
     return res;
   } catch (error) {
     const message = error instanceof Error ? error.message : "Failed to delete project.";

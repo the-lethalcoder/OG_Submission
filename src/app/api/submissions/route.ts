@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getSession } from "@/lib/auth";
+import { cacheBypassCookieConfig, getSession } from "@/lib/auth";
 import { ensureSchema, getPool, isProjectArchived } from "@/lib/db";
 import { deleteR2Object, getR2ObjectSize } from "@/lib/r2";
 import { MAX_OVERALL_STORAGE_BYTES } from "@/lib/quota";
@@ -246,7 +246,7 @@ export async function POST(req: Request) {
         deleteR2Object(oldR2Key).catch(() => {});
       }
 
-      return NextResponse.json(
+      const res = NextResponse.json(
         {
           submission: {
             id: savedRow.id,
@@ -257,6 +257,8 @@ export async function POST(req: Request) {
         },
         { status: 201 }
       );
+      res.cookies.set(cacheBypassCookieConfig());
+      return res;
     } catch (err) {
       await client.query("ROLLBACK");
       throw err;

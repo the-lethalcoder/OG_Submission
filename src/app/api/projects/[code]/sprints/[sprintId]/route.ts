@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getSession } from "@/lib/auth";
+import { cacheBypassCookieConfig, getSession } from "@/lib/auth";
 import { ensureSchema, getPool, isProjectArchived } from "@/lib/db";
 import { DEFAULT_TIMEZONE, zonedLocalToIso } from "@/lib/time";
 import { invalidateProjectAndWatchCache } from "@/lib/project-queries";
@@ -74,7 +74,9 @@ export async function PATCH(
       watchId: updated.rows[0].watch_id,
     });
 
-    return NextResponse.json({ sprint: updated.rows[0] });
+    const res = NextResponse.json({ sprint: updated.rows[0] });
+    res.cookies.set(cacheBypassCookieConfig());
+    return res;
   } catch (error) {
     const message = error instanceof Error ? error.message : "Failed to update sprint.";
     return NextResponse.json({ error: message }, { status: 500 });
@@ -148,7 +150,9 @@ export async function DELETE(
       projectsList: true,
     });
 
-    return NextResponse.json({ ok: true });
+    const res = NextResponse.json({ ok: true });
+    res.cookies.set(cacheBypassCookieConfig());
+    return res;
   } catch (error) {
     const message = error instanceof Error ? error.message : "Failed to delete sprint.";
     return NextResponse.json({ error: message }, { status: 500 });

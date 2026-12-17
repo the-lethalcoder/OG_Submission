@@ -13,6 +13,8 @@ declare global {
   var __ogCacheTagIndex: Map<string, Set<string>> | undefined;
   // eslint-disable-next-line no-var
   var __ogInFlight: Map<string, Promise<unknown>> | undefined;
+  // eslint-disable-next-line no-var
+  var __ogCacheEpoch: Map<string, number> | undefined;
 }
 
 function getStore(): Map<string, MemoryEntry<unknown>> {
@@ -36,12 +38,38 @@ function getInFlight(): Map<string, Promise<unknown>> {
   return global.__ogInFlight;
 }
 
-const DEFAULT_MEMORY_TTL_MS = 30_000;
+function getEpochs(): Map<string, number> {
+  if (!global.__ogCacheEpoch) {
+    global.__ogCacheEpoch = new Map();
+  }
+  return global.__ogCacheEpoch;
+}
+
+function snapshotTagEpochs(tags: string[]): Map<string, number> {
+  const epochs = getEpochs();
+  const snap = new Map<string, number>();
+  for (const tag of tags) {
+    snap.set(tag, epochs.get(tag) ?? 0);
+  }
+  return snap;
+}
+
+function hasEpochChanged(snap: Map<string, number>): boolean {
+  const epochs = getEpochs();
+  for (const [tag, ver] of snap.entries()) {
+    if ((epochs.get(tag) ?? 0) !== ver) {
+      return true;
+    }
+  }
+  return false;
+}
+
+const DEFAULT_MEMORY_TTL_MS = 15_000;
 const MAX_MEMORY_ENTRIES = 200;
 
 /**
- * In-memory TTL cache + single-flight deduplication with instant tag-based invalidation.
- * Avoids stale Next.js unstable_cache reads immediately after writes.
+ * In-memory TTL cache + single-flight deduplication with epoch-guarded tag invalidation.
+ * Prevents stale in-flight fetches from repopulating the cache after a mutation.
  */
 export async function cachedQuery<T>(params: {
   key: string;
@@ -75,26 +103,31 @@ export async function cachedQuery<T>(params: {
     }
   }
 
+  const startEpoch = snapshotTagEpochs(tags);
   const inFlight = getInFlight();
   const promise = fetcher()
     .then((result) => {
-      if (store.size >= MAX_MEMORY_ENTRIES) {
-        const firstKey = store.keys().next().value;
-        if (firstKey) store.delete(firstKey);
-      }
-      store.set(key, { value: result, expiresAt: Date.now() + memoryTtlMs, tags });
-      for (const tag of tags) {
-        let keys = tagIndex.get(tag);
-        if (!keys) {
-          keys = new Set();
-          tagIndex.set(tag, keys);
+      if (!hasEpochChanged(startEpoch)) {
+        if (store.size >= MAX_MEMORY_ENTRIES) {
+          const firstKey = store.keys().next().value;
+          if (firstKey) store.delete(firstKey);
         }
-        keys.add(key);
+        store.set(key, { value: result, expiresAt: Date.now() + memoryTtlMs, tags });
+        for (const tag of tags) {
+          let keys = tagIndex.get(tag);
+          if (!keys) {
+            keys = new Set();
+            tagIndex.set(tag, keys);
+          }
+          keys.add(key);
+        }
       }
       return result;
     })
     .finally(() => {
-      inFlight.delete(key);
+      if (!bypass) {
+        inFlight.delete(key);
+      }
     });
 
   if (!bypass) {
@@ -106,17 +139,24 @@ export async function cachedQuery<T>(params: {
 export function invalidateCacheTags(tags: string[]): void {
   const store = getStore();
   const tagIndex = getTagIndex();
+  const epochs = getEpochs();
+  const inFlight = getInFlight();
+
   for (const tag of tags) {
+    epochs.set(tag, (epochs.get(tag) ?? 0) + 1);
+
     const keys = tagIndex.get(tag);
     if (keys) {
       for (const k of keys) {
         store.delete(k);
+        inFlight.delete(k);
       }
       tagIndex.delete(tag);
     }
     for (const [k, entry] of store.entries()) {
       if (k === tag || k.includes(tag) || entry.tags.includes(tag)) {
         store.delete(k);
+        inFlight.delete(k);
       }
     }
     try {

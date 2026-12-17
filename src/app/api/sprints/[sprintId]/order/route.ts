@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getSession } from "@/lib/auth";
+import { cacheBypassCookieConfig, getSession } from "@/lib/auth";
 import { ensureSchema, getPool, isProjectArchived } from "@/lib/db";
 import { invalidateProjectAndWatchCache } from "@/lib/project-queries";
 
@@ -66,7 +66,9 @@ export async function PATCH(
         projectCode: session.projectCode,
         watchId,
       });
-      return NextResponse.json({ ok: true });
+      const res = NextResponse.json({ ok: true });
+      res.cookies.set(cacheBypassCookieConfig());
+      return res;
     } catch (err) {
       await client.query("ROLLBACK");
       throw err;
