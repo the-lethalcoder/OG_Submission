@@ -146,27 +146,80 @@ export default function HomePortal({
 
   return (
     <div className="max-w-[1180px] mx-auto px-4 sm:px-6 py-8 sm:py-10 space-y-8">
-      {/* Desktop Intro */}
-      <section className="max-w-[74ch] space-y-3">
-        <h1 className="font-display-90 text-3xl sm:text-5xl font-bold text-[var(--text)] leading-[1.08]">
-          Sprint video submissions with timing transparency
-        </h1>
+      {/* Desktop Intro + Compact Creator Icons */}
+      <section className="flex flex-col lg:flex-row lg:items-start lg:justify-between gap-4">
+        <div className="max-w-[74ch] space-y-3">
+          <h1 className="font-display-90 text-3xl sm:text-5xl font-bold text-[var(--text)] leading-[1.08]">
+            Sprint video submissions with timing transparency
+          </h1>
 
-        <p className="text-base sm:text-[17px] leading-relaxed max-w-[62ch] text-[var(--text)]">
-          Create a project, give each member and faculty reviewer a login, collect sprint videos via R2,
-          YouTube, or Drive with exact timestamp logs, and share one sequential watch link.
-        </p>
+          <p className="text-base sm:text-[17px] leading-relaxed max-w-[62ch] text-[var(--text)]">
+            Create a project, give each member and faculty reviewer a login, collect sprint videos via R2,
+            YouTube, or Drive with exact timestamp logs, and share one sequential watch link.
+          </p>
 
-        {session && (
-          <div className="pt-1">
-            <Link
-              href={`/project/${session.projectCode}`}
-              className="btn-primary no-underline px-5 py-2"
+          {session && (
+            <div className="pt-1">
+              <Link
+                href={`/project/${session.projectCode}`}
+                className="btn-primary no-underline px-5 py-2"
+              >
+                Open active project ({session.projectCode})
+              </Link>
+            </div>
+          )}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5 shrink-0 lg:pt-1">
+          <a
+            href="https://github.com/heisenberg-611"
+            target="_blank"
+            rel="noopener noreferrer"
+            title="GitHub: heisenberg-611"
+            className="btn-secondary min-h-0 py-1 px-2 text-[11px] font-mono-tabular no-underline inline-flex items-center gap-1.5"
+          >
+            <svg
+              width="12"
+              height="12"
+              viewBox="0 0 16 16"
+              shapeRendering="crispEdges"
+              aria-hidden="true"
+              className="shrink-0"
             >
-              Open active project ({session.projectCode})
-            </Link>
-          </div>
-        )}
+              <rect x="4" y="2" width="8" height="10" fill="currentColor" />
+              <rect x="2" y="4" width="12" height="6" fill="currentColor" />
+              <rect x="5" y="5" width="2" height="2" fill="#c3c3c3" />
+              <rect x="9" y="5" width="2" height="2" fill="#c3c3c3" />
+              <rect x="5" y="12" width="2" height="2" fill="currentColor" />
+              <rect x="9" y="12" width="2" height="2" fill="currentColor" />
+            </svg>
+            <span>heisenberg-611</span>
+          </a>
+
+          <a
+            href="https://dhrubojyoti.dev"
+            target="_blank"
+            rel="noopener noreferrer"
+            title="Website: dhrubojyoti.dev"
+            className="btn-secondary min-h-0 py-1 px-2 text-[11px] font-mono-tabular no-underline inline-flex items-center gap-1.5"
+          >
+            <svg
+              width="12"
+              height="12"
+              viewBox="0 0 16 16"
+              shapeRendering="crispEdges"
+              aria-hidden="true"
+              className="shrink-0"
+            >
+              <rect x="4" y="2" width="8" height="12" fill="currentColor" />
+              <rect x="2" y="4" width="12" height="8" fill="currentColor" />
+              <rect x="4" y="5" width="8" height="1" fill="#c3c3c3" />
+              <rect x="4" y="10" width="8" height="1" fill="#c3c3c3" />
+              <rect x="7" y="3" width="2" height="10" fill="#c3c3c3" />
+            </svg>
+            <span>dhrubojyoti.dev</span>
+          </a>
+        </div>
       </section>
 
       {/* Main Desktop Windows Grid */}
