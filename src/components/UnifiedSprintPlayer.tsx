@@ -93,7 +93,6 @@ export default function UnifiedSprintPlayer({
   const [hoveredSegIdx, setHoveredSegIdx] = useState<number | null>(null);
   const [queueOpen, setQueueOpen] = useState(true);
   const [ledgerOpen, setLedgerOpen] = useState(true);
-  const [driveFallbackIds, setDriveFallbackIds] = useState<Record<string, boolean>>({});
   const [isBuffering, setIsBuffering] = useState(false);
   const [bufferedPct, setBufferedPct] = useState(0);
   const [bufferedSeconds, setBufferedSeconds] = useState(0);
@@ -126,25 +125,12 @@ export default function UnifiedSprintPlayer({
     return map;
   });
 
-  const driveApiKey = (process.env.NEXT_PUBLIC_GOOGLE_DRIVE_API_KEY || "").trim();
   const activeClip = clips[currentIndex] ?? null;
-  const isDriveNativeStream = Boolean(
-    activeClip?.sourceType === "drive" && activeClip.externalId && !driveFallbackIds[activeClip.id]
-  );
   const isDriveIframe = Boolean(
-    activeClip?.sourceType === "drive" && activeClip.externalId && !isDriveNativeStream
+    activeClip?.sourceType === "drive" && activeClip.externalId
   );
-  const playableVideoSrc = activeClip
-    ? activeClip.sourceType === "drive" && activeClip.externalId
-      ? driveApiKey
-        ? `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(
-            activeClip.externalId
-          )}?alt=media&acknowledgeAbuse=true&key=${encodeURIComponent(driveApiKey)}`
-        : `https://drive.usercontent.google.com/download?id=${encodeURIComponent(
-            activeClip.externalId
-          )}&export=download&confirm=t`
-      : activeClip.videoUrl || ""
-    : "";
+  const playableVideoSrc =
+    activeClip && activeClip.sourceType === "r2" ? activeClip.videoUrl || "" : "";
 
   const myPrivateVideoReviews = useMemo(() => {
     if (viewerRole === "faculty" || !viewerMemberId) return [];
@@ -216,7 +202,7 @@ export default function UnifiedSprintPlayer({
     return seg.start + clipTime;
   }, [segmentStats, currentIndex, clipTime]);
 
-  // Apply playback rate & mute when clip changes for R2, Drive stream, or YouTube
+  // Apply playback rate & mute when clip changes for R2 or YouTube
   useEffect(() => {
     if (videoRef.current) {
       videoRef.current.playbackRate = playbackRate;
@@ -231,7 +217,7 @@ export default function UnifiedSprintPlayer({
         // Ignore until player ready
       }
     }
-  }, [currentIndex, playbackRate, muted, driveFallbackIds]);
+  }, [currentIndex, playbackRate, muted]);
 
   // Mount / tear down YouTube IFrame API player whenever activeClip is YouTube
   useEffect(() => {
@@ -720,13 +706,6 @@ export default function UnifiedSprintPlayer({
                         }}
                         onError={() => {
                           setIsBuffering(false);
-                          if (activeClip.sourceType === "drive") {
-                            setIsPlaying(false);
-                            setDriveFallbackIds((prev) => ({
-                              ...prev,
-                              [activeClip.id]: true,
-                            }));
-                          }
                         }}
                       />
                     ) : (
