@@ -1068,8 +1068,8 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
           )}
         </div>
 
-        <div className="flex flex-col items-start sm:items-end gap-2">
-          <div className="inline-flex w-fit max-w-full flex-wrap items-center gap-x-2 gap-y-0.5 px-2.5 py-1 win-well text-xs sm:text-sm">
+        <div className="flex flex-col items-stretch sm:items-end gap-2 w-full sm:w-auto">
+          <div className="flex sm:inline-flex w-full sm:w-fit max-w-full flex-wrap items-center gap-x-2 gap-y-0.5 px-2.5 py-1.5 sm:py-1 win-well text-xs sm:text-sm">
             <span
               className="w-2.5 h-2.5 shrink-0 border border-[#000]"
               style={{ background: roleDotColor }}
@@ -1079,7 +1079,7 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
             <span className="font-mono-tabular text-[var(--muted)]">({currentUser.memberCode})</span>
             <span className="text-[var(--muted)]">[{roleLabel}]</span>
           </div>
-          <div className="flex items-center gap-2 text-xs text-[var(--text)]">
+          <div className="flex items-center gap-2 text-xs text-[var(--text)] w-full sm:w-auto">
             <span className="font-bold shrink-0">Timezone:</span>
             {isManager ? (
               <DesktopSelect
@@ -1088,12 +1088,12 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
                 disabled={updatingTz}
                 options={TIMEZONE_OPTIONS}
                 onChange={handleChangeTimezone}
-                className="w-auto max-w-full"
-                buttonClassName="text-xs font-mono-tabular min-h-[32px]"
+                className="flex-1 min-w-0 sm:flex-none sm:w-auto max-w-full"
+                buttonClassName="text-xs font-mono-tabular min-h-[34px]"
                 menuAlign="right"
               />
             ) : (
-              <span className="font-mono-tabular font-bold px-2 py-1 win-well">
+              <span className="font-mono-tabular font-bold px-2 py-1 win-well flex-1 sm:flex-none truncate">
                 {workspace.project.timezone} ({tzLabel})
               </span>
             )}
@@ -1141,16 +1141,18 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
           </span>
         </div>
         <div className="p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div className="space-y-1.5">
-            <div className="text-base sm:text-lg font-bold text-[var(--text)] flex items-center gap-2.5 flex-wrap">
-              <span>Project Code:</span>
-              <code className="text-lg sm:text-xl font-bold font-mono-tabular px-3 py-0.5 win-well text-[var(--accent)]">
-                {workspace.project.code}
-              </code>
+          <div className="space-y-2 flex-1">
+            <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
+              <div className="flex items-center gap-2.5 w-full sm:w-auto text-base sm:text-lg font-bold text-[var(--text)]">
+                <span className="shrink-0">Project Code:</span>
+                <code className="flex-1 sm:flex-none text-center sm:text-left text-lg sm:text-xl font-bold font-mono-tabular px-3 py-0.5 win-well text-[var(--accent)]">
+                  {workspace.project.code}
+                </code>
+              </div>
               <button
                 type="button"
                 onClick={copyProjectCode}
-                className="btn-primary text-xs px-3 py-1.5 shrink-0"
+                className="btn-primary text-xs px-3 py-2 sm:py-1.5 w-full sm:w-auto shrink-0"
               >
                 {copiedCode ? "Copied code" : "Copy Project Code"}
               </button>
@@ -1161,7 +1163,7 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
           </div>
 
           <div
-            className="min-w-[230px] win-well px-3.5 py-2.5 space-y-1.5"
+            className="w-full lg:w-auto lg:min-w-[240px] win-well px-3.5 py-2.5 space-y-1.5"
             title="Overall R2 storage cap across all projects"
           >
             <div className="flex items-center justify-between gap-3 text-xs">
@@ -1353,50 +1355,52 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
                   Presentation watch link
                 </div>
 
-                <div className="flex items-center gap-2 flex-wrap">
-                  <code className="text-xs sm:text-sm font-mono-tabular px-2.5 py-1.5 win-well">
+                <div className="space-y-2">
+                  <code className="block sm:inline-block w-full sm:w-auto text-center sm:text-left text-xs sm:text-sm font-mono-tabular px-2.5 py-1.5 win-well">
                     /watch/{activeSprint.watchId}
                   </code>
-                  <button
-                    type="button"
-                    onClick={copyWatchLink}
-                    className="btn-secondary text-xs py-1.5 px-3"
-                  >
-                    {copied ? "Copied" : "Copy URL"}
-                  </button>
-                  <Link
-                    href={`/watch/${activeSprint.watchId}`}
-                    className="btn-primary text-xs py-1.5 px-3.5 no-underline"
-                  >
-                    <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                      <polygon points="6 4 20 12 6 20 6 4" />
-                    </svg>
-                    Open player
-                  </Link>
-                  {isManager && (
+                  <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2">
                     <button
                       type="button"
-                      disabled={togglingVis}
-                      onClick={toggleVisibility}
-                      className="btn-secondary text-xs py-1.5 px-3"
+                      onClick={copyWatchLink}
+                      className="btn-secondary text-xs py-1.5 px-3 w-full sm:w-auto"
                     >
-                      {togglingVis
-                        ? "Updating..."
-                        : activeSprint.isPublic
-                        ? "Make private"
-                        : "Make public"}
+                      {copied ? "Copied" : "Copy URL"}
                     </button>
-                  )}
-                  {isManager && workspace.sprints.length > 1 && (
-                    <button
-                      type="button"
-                      disabled={deletingSprint}
-                      onClick={handleDeleteSprint}
-                      className="btn-danger text-xs py-1.5 px-3"
+                    <Link
+                      href={`/watch/${activeSprint.watchId}`}
+                      className="btn-primary text-xs py-1.5 px-3.5 no-underline w-full sm:w-auto"
                     >
-                      {deletingSprint ? "Deleting..." : "Delete sprint"}
-                    </button>
-                  )}
+                      <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                        <polygon points="6 4 20 12 6 20 6 4" />
+                      </svg>
+                      Open player
+                    </Link>
+                    {isManager && (
+                      <button
+                        type="button"
+                        disabled={togglingVis}
+                        onClick={toggleVisibility}
+                        className="btn-secondary text-xs py-1.5 px-3 w-full sm:w-auto"
+                      >
+                        {togglingVis
+                          ? "Updating..."
+                          : activeSprint.isPublic
+                          ? "Make private"
+                          : "Make public"}
+                      </button>
+                    )}
+                    {isManager && workspace.sprints.length > 1 && (
+                      <button
+                        type="button"
+                        disabled={deletingSprint}
+                        onClick={handleDeleteSprint}
+                        className="btn-danger text-xs py-1.5 px-3 w-full sm:w-auto"
+                      >
+                        {deletingSprint ? "Deleting..." : "Delete sprint"}
+                      </button>
+                    )}
+                  </div>
                 </div>
               </div>
 
@@ -1430,30 +1434,30 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
                       );
                       setEditingDeadline(true);
                     }}
-                    className="btn-secondary text-xs py-1 px-2.5 min-h-0"
+                    className="btn-secondary text-xs py-1.5 sm:py-1 px-2.5 min-h-0 w-full sm:w-auto"
                   >
                     Edit {tzLabel} deadline
                   </button>
                 )}
                 {isManager && editingDeadline && (
-                  <form onSubmit={handleSaveDeadline} className="flex items-center gap-2 pt-1">
+                  <form onSubmit={handleSaveDeadline} className="flex flex-wrap sm:flex-nowrap items-center gap-2 pt-1">
                     <input
                       type="datetime-local"
-                      className="field-input text-xs py-1 px-2 font-mono-tabular min-h-0"
+                      className="field-input text-xs py-1 px-2 font-mono-tabular min-h-0 w-full sm:flex-1"
                       value={deadlineInput}
                       onChange={(e) => setDeadlineInput(e.target.value)}
                     />
                     <button
                       type="submit"
                       disabled={savingDeadline}
-                      className="btn-primary text-xs py-1 px-2.5 min-h-0"
+                      className="btn-primary text-xs py-1 px-2.5 min-h-0 flex-1 sm:flex-none"
                     >
                       Save
                     </button>
                     <button
                       type="button"
                       onClick={() => setEditingDeadline(false)}
-                      className="btn-secondary text-xs py-1 px-2 min-h-0"
+                      className="btn-secondary text-xs py-1 px-2 min-h-0 flex-1 sm:flex-none"
                     >
                       Cancel
                     </button>

@@ -40,11 +40,11 @@ export default function TopBar({
       }}
       className="sticky top-0 z-30"
     >
-      <div className="max-w-[1200px] mx-auto px-3 sm:px-6 py-2 flex items-center justify-between gap-2 sm:gap-4">
-        <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+      <div className="max-w-[1200px] mx-auto px-2.5 sm:px-6 py-2 flex items-center justify-between gap-1.5 sm:gap-4">
+        <div className="flex items-center gap-2 sm:gap-3 shrink-0 min-w-0">
           <Link
             href="/"
-            className="btn-secondary py-1 px-2.5 text-sm font-bold tracking-tight no-underline shrink-0"
+            className="btn-secondary min-h-0 py-1 px-2 sm:px-2.5 text-sm font-bold tracking-tight no-underline shrink-0"
           >
             <svg
               width="20"
@@ -52,7 +52,7 @@ export default function TopBar({
               viewBox="0 0 64 64"
               fill="none"
               aria-hidden="true"
-              className="shrink-0"
+              className="w-4 h-4 sm:w-5 sm:h-5 shrink-0"
             >
               <rect width="64" height="64" fill="#000080" />
               <path d="M25 14L43 23L25 32V14Z" fill="#FFFFFF" />
@@ -60,7 +60,7 @@ export default function TopBar({
               <rect x="13" y="47" width="28" height="5" fill="#C3C3C3" />
               <rect x="13" y="55" width="18" height="4" fill="#808080" />
             </svg>
-            <span className="font-display-90 text-[16px]">OG_Submission</span>
+            <span className="font-display-90 text-[13px] sm:text-[16px]">OG_Submission</span>
           </Link>
 
           <span
@@ -71,12 +71,12 @@ export default function TopBar({
           </span>
         </div>
 
-        <nav className="flex items-center gap-2 text-sm min-w-0">
+        <nav className="flex items-center justify-end gap-1.5 sm:gap-2 text-sm flex-1 min-w-0">
           {initialSession ? (
             <>
               <Link
                 href={`/project/${initialSession.projectCode}`}
-                className="inline-flex items-center gap-2 min-w-0 max-w-[140px] sm:max-w-[260px] md:max-w-none px-2.5 py-1.5 win-well text-xs sm:text-[13px] font-bold no-underline"
+                className="inline-flex items-center gap-1.5 sm:gap-2 min-w-0 flex-initial sm:max-w-[260px] md:max-w-none px-2 sm:px-2.5 py-1 sm:py-1.5 win-well text-xs sm:text-[13px] font-bold no-underline"
                 title={`${initialSession.displayName} (${roleLabel})`}
               >
                 <span className="truncate">{initialSession.displayName}</span>
@@ -90,7 +90,7 @@ export default function TopBar({
               <button
                 type="button"
                 onClick={handleSignOut}
-                className="btn-secondary text-xs sm:text-[13px] py-1 px-2.5 shrink-0"
+                className="btn-secondary min-h-0 text-xs sm:text-[13px] py-1 px-2 sm:px-2.5 shrink-0"
               >
                 Sign out
               </button>
@@ -98,13 +98,13 @@ export default function TopBar({
           ) : pathname !== "/" ? (
             <Link
               href="/"
-              className="btn-secondary text-xs sm:text-[13px] py-1 px-3 no-underline shrink-0"
+              className="btn-secondary min-h-0 text-xs sm:text-[13px] py-1 px-2.5 sm:px-3 no-underline shrink-0"
             >
               Sign in
             </Link>
           ) : (
             <span
-              className="text-xs font-mono-tabular px-2.5 py-1.5 win-well"
+              className="text-xs font-mono-tabular px-2 sm:px-2.5 py-1 sm:py-1.5 win-well truncate"
               style={{ color: "var(--muted)" }}
             >
               Guest session
