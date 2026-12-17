@@ -788,6 +788,7 @@ export default function HomePortal({
                         <div className="sm:col-span-3">
                           <DesktopSelect
                             ariaLabel="Filter by project status"
+                            className="w-full"
                             value={dirStatusFilter}
                             options={statusOptions}
                             onChange={(val) => {

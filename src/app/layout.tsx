@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import "./globals.css";
 import { getSession } from "@/lib/auth";
 import TopBar from "@/components/TopBar";
+import RetroDesktopBackground from "@/components/RetroDesktopBackground";
+import RetroTaskbar from "@/components/RetroTaskbar";
 
 function getMetadataBase(): URL {
   const explicit = process.env.NEXT_PUBLIC_APP_URL?.trim();
@@ -56,9 +58,11 @@ export default async function RootLayout({
           href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@500;600;700&family=Google+Sans+Code:wght@400;500;600&display=swap"
         />
       </head>
-      <body className="min-h-screen flex flex-col">
+      <body className="min-h-screen flex flex-col relative">
+        <RetroDesktopBackground />
         <TopBar initialSession={session} />
-        <main className="flex-1 w-full">{children}</main>
+        <main className="flex-1 w-full relative z-10 pb-14">{children}</main>
+        <RetroTaskbar initialSession={session} />
       </body>
     </html>
   );

@@ -1,10 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import type { SessionPayload } from "@/lib/auth";
-import { DEFAULT_TIMEZONE, formatInTimeZone } from "@/lib/time";
 
 export default function TopBar({
   initialSession,
@@ -12,24 +10,7 @@ export default function TopBar({
   initialSession: SessionPayload | null;
 }) {
   const router = useRouter();
-  const [timeZone, setTimeZone] = useState<string>(DEFAULT_TIMEZONE);
-  const [clock, setClock] = useState<string>("");
-
-  useEffect(() => {
-    const onTz = (evt: Event) => {
-      const next = (evt as CustomEvent<string>).detail;
-      if (next) setTimeZone(next);
-    };
-    window.addEventListener("og-timezone", onTz);
-    return () => window.removeEventListener("og-timezone", onTz);
-  }, []);
-
-  useEffect(() => {
-    const tick = () => setClock(formatInTimeZone(new Date(), timeZone));
-    tick();
-    const id = setInterval(tick, 1000);
-    return () => clearInterval(id);
-  }, [timeZone]);
+  const pathname = usePathname();
 
   async function handleSignOut() {
     await fetch("/api/auth/logout", { method: "POST" });
@@ -44,6 +25,12 @@ export default function TopBar({
       ? "Faculty"
       : "Member";
 
+  const contextLabel = pathname.startsWith("/project/")
+    ? `Workspace / ${initialSession?.projectCode || pathname.split("/")[2] || ""}`
+    : pathname.startsWith("/watch/")
+    ? "Screening / Watch Player"
+    : "Desktop / Portal";
+
   return (
     <header
       style={{
@@ -54,7 +41,7 @@ export default function TopBar({
       className="sticky top-0 z-30"
     >
       <div className="max-w-[1200px] mx-auto px-3 sm:px-6 py-2 flex items-center justify-between gap-2 sm:gap-4">
-        <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+        <div className="flex items-center gap-2 sm:gap-3 min-w-0">
           <Link
             href="/"
             className="btn-secondary py-1 px-2.5 text-sm font-bold tracking-tight no-underline shrink-0"
@@ -68,10 +55,7 @@ export default function TopBar({
               className="shrink-0"
             >
               <rect width="64" height="64" fill="#000080" />
-              <path
-                d="M25 14L43 23L25 32V14Z"
-                fill="#FFFFFF"
-              />
+              <path d="M25 14L43 23L25 32V14Z" fill="#FFFFFF" />
               <rect x="13" y="39" width="38" height="5" fill="#FFFFFF" />
               <rect x="13" y="47" width="28" height="5" fill="#C3C3C3" />
               <rect x="13" y="55" width="18" height="4" fill="#808080" />
@@ -80,15 +64,10 @@ export default function TopBar({
           </Link>
 
           <span
-            className="hidden md:inline-flex items-center gap-2 text-xs font-mono-tabular px-2.5 py-1.5 win-well"
-            title={`Active timezone: ${timeZone}`}
+            className="hidden sm:inline-block text-xs font-mono-tabular truncate px-2 py-1 win-well"
+            style={{ color: "var(--muted)" }}
           >
-            <span
-              className="w-2 h-2 shrink-0"
-              style={{ background: "var(--ok)", border: "1px solid #000" }}
-              aria-hidden="true"
-            />
-            <span>{clock || "Loading clock..."}</span>
+            {contextLabel}
           </span>
         </div>
 
@@ -116,30 +95,22 @@ export default function TopBar({
                 Sign out
               </button>
             </>
-          ) : (
+          ) : pathname !== "/" ? (
             <Link
               href="/"
               className="btn-secondary text-xs sm:text-[13px] py-1 px-3 no-underline shrink-0"
             >
               Sign in
             </Link>
+          ) : (
+            <span
+              className="text-xs font-mono-tabular px-2.5 py-1.5 win-well"
+              style={{ color: "var(--muted)" }}
+            >
+              Guest session
+            </span>
           )}
         </nav>
-      </div>
-      <div
-        className="md:hidden px-3 py-1 text-[11px] font-mono-tabular flex items-center justify-center gap-1.5 border-t"
-        style={{
-          borderColor: "var(--border)",
-          color: "var(--text)",
-          background: "var(--surface-well)",
-        }}
-      >
-        <span
-          className="w-2 h-2 shrink-0"
-          style={{ background: "var(--ok)", border: "1px solid #000" }}
-          aria-hidden="true"
-        />
-        <span>{clock || "Loading clock..."}</span>
       </div>
     </header>
   );
