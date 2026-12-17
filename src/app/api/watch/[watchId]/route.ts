@@ -9,7 +9,7 @@ export async function GET(
   try {
     const { watchId } = await context.params;
     const session = await getSession();
-    const presentation = await getWatchPresentation(watchId, session?.projectId);
+    const presentation = await getWatchPresentation(watchId, session);
 
     if (!presentation) {
       return NextResponse.json({ error: "Video presentation not found." }, { status: 404 });

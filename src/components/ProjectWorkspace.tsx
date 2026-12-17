@@ -322,6 +322,7 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
 
   // Faculty / reviewer feedback state
   const [reviewComment, setReviewComment] = useState("");
+  const [reviewTargetSubId, setReviewTargetSubId] = useState<string>("all");
   const [savingReview, setSavingReview] = useState(false);
   const [reviewErr, setReviewErr] = useState("");
 
@@ -726,16 +727,29 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
     }
   }
 
+  useEffect(() => {
+    if (!activeSprint) return;
+    setReviewTargetSubId((prev) => {
+      if (prev === "all") return "all";
+      if (prev && activeSprint.submissions.some((s) => s.id === prev)) return prev;
+      return "all";
+    });
+  }, [activeSprint]);
+
   async function handlePostReview(e: React.FormEvent) {
     e.preventDefault();
     if (!activeSprint || !reviewComment.trim()) return;
+    const isTargeted = Boolean(isFaculty && reviewTargetSubId && reviewTargetSubId !== "all");
     setReviewErr("");
     setSavingReview(true);
     try {
       const res = await fetch(`/api/sprints/${activeSprint.id}/reviews`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ comment: reviewComment }),
+        body: JSON.stringify({
+          comment: reviewComment,
+          submissionId: isTargeted ? reviewTargetSubId : undefined,
+        }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -1501,9 +1515,19 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
                 </div>
                 {submitWinOpen && (
                   <div className="p-4 sm:p-5 space-y-4">
-                    <p className="text-sm" style={{ color: "var(--muted)" }}>
-                      Watch all team clips in order and leave evaluation feedback for {activeSprint.title}.
-                    </p>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-sm" style={{ color: "var(--muted)" }}>
+                        Post sprint-wide feedback for everyone here, or review individual videos privately in the player.
+                      </p>
+                      {orderedSubs.length > 0 && (
+                        <Link
+                          href={`/watch/${activeSprint.watchId}`}
+                          className="btn-secondary text-xs py-1 px-2.5 no-underline shrink-0"
+                        >
+                          Review videos in player
+                        </Link>
+                      )}
+                    </div>
 
                     <form onSubmit={handlePostReview} className="space-y-3">
                       {reviewErr && (
@@ -1518,12 +1542,36 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
                           {reviewErr}
                         </div>
                       )}
+                      <div>
+                        <label className="field-label" htmlFor="faculty-target-clip">
+                          Audience
+                        </label>
+                        <DesktopSelect
+                          id="faculty-target-clip"
+                          ariaLabel="Feedback audience"
+                          value={reviewTargetSubId}
+                          options={[
+                            { value: "all", label: "Everyone on project (all members)" },
+                            ...orderedSubs.map((s, idx) => ({
+                              value: s.id,
+                              label: `Private: #${idx + 1} ${s.displayName} (${s.memberCode}) - ${s.fileName}`,
+                            })),
+                          ]}
+                          onChange={setReviewTargetSubId}
+                          className="w-full"
+                          buttonClassName="text-xs"
+                        />
+                      </div>
                       <textarea
                         rows={3}
                         className="field-input text-sm"
                         value={reviewComment}
                         onChange={(e) => setReviewComment(e.target.value)}
-                        placeholder={`Write faculty feedback for ${activeSprint.title}...`}
+                        placeholder={
+                          reviewTargetSubId === "all"
+                            ? `Write sprint-wide feedback for all members (${activeSprint.title})...`
+                            : "Write private feedback for the selected member's video..."
+                        }
                         required
                       />
                       <button
@@ -1531,22 +1579,51 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
                         disabled={savingReview || !reviewComment.trim()}
                         className="btn-primary w-full"
                       >
-                        {savingReview ? "Posting feedback..." : "Post faculty feedback"}
+                        {savingReview
+                          ? "Posting feedback..."
+                          : reviewTargetSubId === "all"
+                          ? "Post feedback for everyone"
+                          : "Send private feedback"}
                       </button>
                     </form>
 
                     {activeSprint.reviews.length > 0 && (
                       <div className="pt-3 border-t space-y-2.5" style={{ borderColor: "var(--border)" }}>
                         <h3 className="text-xs font-bold text-[var(--text)]">
-                          Posted remarks ({activeSprint.reviews.length})
+                          Sent feedback ({activeSprint.reviews.length})
                         </h3>
                         <ul className="win-well divide-y text-xs" style={{ borderColor: "var(--border)" }}>
                           {activeSprint.reviews.map((rev) => (
                             <li key={rev.id} className="p-2.5 space-y-1">
-                              <div className="flex items-center justify-between gap-2">
-                                <span className="font-bold text-[var(--text)]">
-                                  {rev.displayName} ({rev.role === "faculty" ? "Faculty" : "Manager"})
-                                </span>
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div className="flex items-center flex-wrap gap-1.5">
+                                  <span className="font-bold text-[var(--text)]">
+                                    {rev.displayName} ({rev.role === "faculty" ? "Faculty" : "Manager"})
+                                  </span>
+                                  {rev.targetDisplayName ? (
+                                    <span
+                                      className="text-[11px] font-bold px-1.5 py-0.5 border"
+                                      style={{
+                                        color: "var(--ok)",
+                                        background: "var(--ok-bg)",
+                                        borderColor: "var(--ok-border)",
+                                      }}
+                                    >
+                                      Private to {rev.targetDisplayName}
+                                    </span>
+                                  ) : (
+                                    <span
+                                      className="text-[11px] font-bold px-1.5 py-0.5 border"
+                                      style={{
+                                        color: "var(--accent)",
+                                        background: "var(--accent-soft)",
+                                        borderColor: "var(--accent-border)",
+                                      }}
+                                    >
+                                      For all members
+                                    </span>
+                                  )}
+                                </div>
                                 <span className="font-mono-tabular" style={{ color: "var(--muted)" }}>
                                   {rev.createdAtFormatted}
                                 </span>
@@ -2174,9 +2251,34 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
                   {activeSprint.reviews.map((rev) => (
                     <li key={rev.id} className="p-3 space-y-1">
                       <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                        <span className="font-bold text-[var(--text)]">
-                          {rev.displayName} ({rev.role === "faculty" ? "Faculty" : "Manager"})
-                        </span>
+                        <div className="flex items-center flex-wrap gap-2">
+                          <span className="font-bold text-[var(--text)]">
+                            {rev.displayName} ({rev.role === "faculty" ? "Faculty" : "Manager"})
+                          </span>
+                          {rev.targetMemberId ? (
+                            <span
+                              className="text-[11px] font-bold px-1.5 py-0.5 border"
+                              style={{
+                                color: "var(--ok)",
+                                background: "var(--ok-bg)",
+                                borderColor: "var(--ok-border)",
+                              }}
+                            >
+                              Private to you{rev.submissionFileName ? ` (${rev.submissionFileName})` : ""}
+                            </span>
+                          ) : (
+                            <span
+                              className="text-[11px] font-bold px-1.5 py-0.5 border"
+                              style={{
+                                color: "var(--accent)",
+                                background: "var(--accent-soft)",
+                                borderColor: "var(--accent-border)",
+                              }}
+                            >
+                              For all members
+                            </span>
+                          )}
+                        </div>
                         <span className="font-mono-tabular" style={{ color: "var(--muted)" }}>
                           {rev.createdAtFormatted}
                         </span>

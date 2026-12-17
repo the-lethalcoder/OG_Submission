@@ -13,7 +13,7 @@ export default async function WatchPage({
 }) {
   const { watchId } = await params;
   const session = await getSession();
-  const data = await getWatchPresentation(watchId, session?.projectId);
+  const data = await getWatchPresentation(watchId, session);
 
   if (!data) {
     notFound();
@@ -45,10 +45,14 @@ export default async function WatchPage({
     );
   }
 
+  const isSameProject = Boolean(session && session.projectId === data.projectId);
+
   return (
     <UnifiedSprintPlayer
       watchId={data.watchId}
+      sprintId={data.sprintId}
       isPublic={data.isPublic}
+      isArchived={data.isArchived}
       projectCode={data.projectCode}
       projectName={data.projectName}
       projectDescription={data.projectDescription}
@@ -59,7 +63,9 @@ export default async function WatchPage({
       clips={data.clips}
       transparencyLedger={data.transparencyLedger}
       reviews={data.reviews}
-      isMemberViewer={Boolean(session && session.projectId === data.projectId)}
+      isMemberViewer={isSameProject}
+      viewerRole={isSameProject ? session?.role ?? null : null}
+      viewerMemberId={isSameProject ? session?.memberId ?? null : null}
     />
   );
 }

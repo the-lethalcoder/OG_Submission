@@ -16,7 +16,10 @@ export async function GET(
     const { code } = await context.params;
     const fresh = new URL(req.url).searchParams.get("fresh") === "1";
     const session = await getSession();
-    const workspace = await getProjectWorkspace(code.toLowerCase(), { fresh });
+    const workspace = await getProjectWorkspace(code.toLowerCase(), {
+      fresh,
+      viewer: session,
+    });
 
     if (!workspace) {
       return NextResponse.json({ error: "Project not found." }, { status: 404 });

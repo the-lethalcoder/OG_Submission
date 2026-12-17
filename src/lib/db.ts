@@ -80,6 +80,8 @@ CREATE TABLE IF NOT EXISTS sprint_reviews (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   sprint_id UUID NOT NULL REFERENCES sprints(id) ON DELETE CASCADE,
   member_id UUID NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+  target_member_id UUID NULL REFERENCES members(id) ON DELETE CASCADE,
+  submission_id UUID NULL REFERENCES submissions(id) ON DELETE CASCADE,
   comment TEXT NOT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
@@ -101,6 +103,9 @@ CREATE INDEX IF NOT EXISTS idx_submission_logs_sprint
 
 CREATE INDEX IF NOT EXISTS idx_sprint_reviews_sprint
   ON sprint_reviews(sprint_id, created_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_sprint_reviews_target
+  ON sprint_reviews(sprint_id, target_member_id, created_at DESC);
 `;
 
 function buildPgConnection(connectionString: string) {
@@ -214,12 +219,23 @@ export async function ensureSchema(): Promise<void> {
           id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
           sprint_id UUID NOT NULL REFERENCES sprints(id) ON DELETE CASCADE,
           member_id UUID NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+          target_member_id UUID NULL REFERENCES members(id) ON DELETE CASCADE,
+          submission_id UUID NULL REFERENCES submissions(id) ON DELETE CASCADE,
           comment TEXT NOT NULL,
           created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         );
 
+        ALTER TABLE sprint_reviews
+          ADD COLUMN IF NOT EXISTS target_member_id UUID NULL REFERENCES members(id) ON DELETE CASCADE;
+
+        ALTER TABLE sprint_reviews
+          ADD COLUMN IF NOT EXISTS submission_id UUID NULL REFERENCES submissions(id) ON DELETE CASCADE;
+
         CREATE INDEX IF NOT EXISTS idx_sprint_reviews_sprint
           ON sprint_reviews(sprint_id, created_at DESC);
+
+        CREATE INDEX IF NOT EXISTS idx_sprint_reviews_target
+          ON sprint_reviews(sprint_id, target_member_id, created_at DESC);
       `);
     })().catch((err: unknown) => {
       global.__ogSchemaReadyPromise = undefined;

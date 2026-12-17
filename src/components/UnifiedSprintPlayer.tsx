@@ -39,7 +39,9 @@ declare global {
 
 interface WatchPresentationProps {
   watchId: string;
+  sprintId: string;
   isPublic: boolean;
+  isArchived?: boolean;
   projectCode: string;
   projectName: string;
   projectDescription: string;
@@ -51,11 +53,15 @@ interface WatchPresentationProps {
   transparencyLedger: TransparencyRow[];
   reviews?: SprintReviewItem[];
   isMemberViewer: boolean;
+  viewerRole?: "manager" | "member" | "faculty" | null;
+  viewerMemberId?: string | null;
 }
 
 export default function UnifiedSprintPlayer({
   watchId,
+  sprintId,
   isPublic,
+  isArchived = false,
   projectCode,
   projectName,
   projectDescription,
@@ -67,6 +73,8 @@ export default function UnifiedSprintPlayer({
   transparencyLedger,
   reviews = [],
   isMemberViewer,
+  viewerRole = null,
+  viewerMemberId = null,
 }: WatchPresentationProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const ytContainerRef = useRef<HTMLDivElement | null>(null);
@@ -84,6 +92,16 @@ export default function UnifiedSprintPlayer({
   const [hoveredSegIdx, setHoveredSegIdx] = useState<number | null>(null);
   const [queueOpen, setQueueOpen] = useState(true);
   const [ledgerOpen, setLedgerOpen] = useState(true);
+
+  const [reviewList, setReviewList] = useState<SprintReviewItem[]>(reviews);
+  const [feedbackInput, setFeedbackInput] = useState("");
+  const [savingFeedback, setSavingFeedback] = useState(false);
+  const [feedbackErr, setFeedbackErr] = useState("");
+  const [feedbackOk, setFeedbackOk] = useState("");
+
+  useEffect(() => {
+    setReviewList(reviews);
+  }, [reviews]);
 
   useEffect(() => {
     window.dispatchEvent(new CustomEvent("og-timezone", { detail: timezone }));
@@ -104,6 +122,43 @@ export default function UnifiedSprintPlayer({
   });
 
   const activeClip = clips[currentIndex] ?? null;
+
+  useEffect(() => {
+    setFeedbackErr("");
+    setFeedbackOk("");
+  }, [activeClip?.id]);
+
+  async function handleSubmitVideoFeedback(e: React.FormEvent) {
+    e.preventDefault();
+    if (!activeClip || !feedbackInput.trim()) return;
+    setFeedbackErr("");
+    setFeedbackOk("");
+    setSavingFeedback(true);
+    try {
+      const res = await fetch(`/api/sprints/${sprintId}/reviews`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          submissionId: activeClip.id,
+          comment: feedbackInput.trim(),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setFeedbackErr(data.error || "Could not save private feedback.");
+        return;
+      }
+      if (data.review) {
+        setReviewList((prev) => [data.review as SprintReviewItem, ...prev]);
+      }
+      setFeedbackInput("");
+      setFeedbackOk(`Private feedback sent to ${activeClip.displayName}.`);
+    } catch {
+      setFeedbackErr("Network error while saving feedback.");
+    } finally {
+      setSavingFeedback(false);
+    }
+  }
 
   const segmentStats = useMemo(() => {
     let acc = 0;
@@ -771,6 +826,11 @@ export default function UnifiedSprintPlayer({
                     <div className="win-well divide-y max-h-[420px] overflow-y-auto" style={{ borderColor: "var(--border)" }}>
                       {clips.map((clip, idx) => {
                         const active = idx === currentIndex;
+                        const hasClipFeedback = reviewList.some(
+                          (r) =>
+                            r.submissionId === clip.id ||
+                            (r.targetMemberId && r.targetMemberId === clip.memberId)
+                        );
                         return (
                           <button
                             key={clip.id}
@@ -807,6 +867,26 @@ export default function UnifiedSprintPlayer({
                                   <span className="text-sm font-bold truncate">
                                     {clip.displayName}
                                   </span>
+                                  {hasClipFeedback && (
+                                    <span
+                                      className="text-[10px] font-bold px-1.5 py-0.5 border shrink-0"
+                                      style={
+                                        active
+                                          ? {
+                                              background: "var(--surface-well)",
+                                              color: "var(--ok)",
+                                              borderColor: "#000000",
+                                            }
+                                          : {
+                                              background: "var(--ok-bg)",
+                                              color: "var(--ok)",
+                                              borderColor: "var(--ok-border)",
+                                            }
+                                      }
+                                    >
+                                      Feedback
+                                    </span>
+                                  )}
                                   {active && isPlaying && (
                                     <span className="flex items-end gap-0.5 h-3 shrink-0" aria-hidden="true">
                                       <span className="w-0.5 bg-white animate-eq-bar" style={{ animationDelay: "0ms" }} />
@@ -887,51 +967,200 @@ export default function UnifiedSprintPlayer({
                 </div>
               )}
 
-              {reviews.length > 0 && (
+              {viewerRole === "faculty" && activeClip && (
                 <div className="win-window">
                   <div className="win-titlebar">
-                    <span>Faculty &amp; Reviewer Feedback ({reviews.length})</span>
+                    <span className="truncate">
+                      Private Faculty Feedback - {activeClip.displayName} ({activeClip.memberCode})
+                    </span>
+                    <span
+                      className="text-[11px] font-bold px-2 py-0.5 border shrink-0"
+                      style={{
+                        background: "var(--faculty-bg)",
+                        borderColor: "var(--faculty-border)",
+                        color: "var(--faculty)",
+                      }}
+                    >
+                      Private to {activeClip.displayName}
+                    </span>
                   </div>
-                  <div className="p-3.5">
-                    <div className="win-well divide-y text-sm" style={{ borderColor: "var(--border)" }}>
-                      {reviews.map((rev) => (
-                        <div key={rev.id} className="p-3.5 space-y-1.5">
-                          <div className="flex items-center justify-between flex-wrap gap-2">
-                            <div className="flex items-center gap-2">
-                              <span className="avatar-chip text-[11px]">
-                                {getClipInitials(rev.displayName)}
-                              </span>
-                              <span className="font-bold text-[var(--text)]">{rev.displayName}</span>
-                              <span
-                                className="text-[11px] font-bold px-2 py-0.5 border"
-                                style={
-                                  rev.role === "faculty"
-                                    ? {
-                                        background: "var(--faculty-bg)",
-                                        borderColor: "var(--faculty-border)",
-                                        color: "var(--faculty)",
-                                      }
-                                    : {
-                                        background: "var(--accent-soft)",
-                                        borderColor: "var(--accent-border)",
-                                        color: "var(--accent)",
-                                      }
-                                }
-                              >
-                                {rev.role === "faculty" ? "Faculty" : "Manager"}
-                              </span>
-                            </div>
-                            <span className="text-xs font-mono-tabular text-[var(--muted)]">
-                              {rev.createdAtFormatted}
-                            </span>
-                          </div>
-                          <p className="text-sm leading-relaxed text-[var(--text)] pl-9">{rev.comment}</p>
+                  <div className="p-4 sm:p-5 space-y-3">
+                    {isArchived ? (
+                      <div
+                        className="text-xs p-3 border font-bold"
+                        style={{
+                          background: "var(--amber-bg)",
+                          borderColor: "var(--amber-border)",
+                          color: "var(--amber)",
+                        }}
+                      >
+                        This project is archived. Only the Project Manager can unarchive it before new feedback can be added.
+                      </div>
+                    ) : (
+                      <form onSubmit={handleSubmitVideoFeedback} className="space-y-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs" style={{ color: "var(--muted)" }}>
+                          <span>
+                            Reviewing Part {currentIndex + 1}:{" "}
+                            <strong className="text-[var(--text)]">{activeClip.fileName}</strong>
+                          </span>
+                          <span>Only {activeClip.displayName} and faculty see this note.</span>
                         </div>
-                      ))}
-                    </div>
+
+                        {feedbackErr && (
+                          <div
+                            role="alert"
+                            className="text-xs px-3 py-2 border font-bold"
+                            style={{
+                              color: "var(--warn)",
+                              background: "var(--warn-bg)",
+                              borderColor: "var(--warn-border)",
+                            }}
+                          >
+                            {feedbackErr}
+                          </div>
+                        )}
+
+                        {feedbackOk && (
+                          <div
+                            className="text-xs px-3 py-2 border font-bold"
+                            style={{
+                              color: "var(--ok)",
+                              background: "var(--ok-bg)",
+                              borderColor: "var(--ok-border)",
+                            }}
+                          >
+                            {feedbackOk}
+                          </div>
+                        )}
+
+                        <textarea
+                          rows={3}
+                          className="field-input text-sm"
+                          value={feedbackInput}
+                          onChange={(e) => setFeedbackInput(e.target.value)}
+                          placeholder={`Write private feedback for ${activeClip.displayName}'s clip...`}
+                          required
+                        />
+
+                        <div className="flex items-center justify-end">
+                          <button
+                            type="submit"
+                            disabled={savingFeedback || !feedbackInput.trim()}
+                            className="btn-primary text-sm"
+                          >
+                            {savingFeedback
+                              ? "Saving feedback..."
+                              : `Send feedback to ${activeClip.displayName}`}
+                          </button>
+                        </div>
+                      </form>
+                    )}
+
+                    {(() => {
+                      const clipReviews = reviewList.filter(
+                        (rev) =>
+                          rev.submissionId === activeClip.id ||
+                          (rev.targetMemberId && rev.targetMemberId === activeClip.memberId)
+                      );
+                      if (clipReviews.length === 0) return null;
+                      return (
+                        <div className="pt-3 border-t space-y-2" style={{ borderColor: "var(--border)" }}>
+                          <h3 className="text-xs font-bold text-[var(--text)]">
+                            Feedback already sent to {activeClip.displayName} ({clipReviews.length})
+                          </h3>
+                          <div className="win-well divide-y text-sm" style={{ borderColor: "var(--border)" }}>
+                            {clipReviews.map((rev) => (
+                              <div key={rev.id} className="p-3 space-y-1">
+                                <div className="flex items-center justify-between flex-wrap gap-2 text-xs">
+                                  <span className="font-bold text-[var(--text)]">{rev.displayName}</span>
+                                  <span className="font-mono-tabular text-[var(--muted)]">
+                                    {rev.createdAtFormatted}
+                                  </span>
+                                </div>
+                                <p className="text-sm leading-relaxed text-[var(--text)]">{rev.comment}</p>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      );
+                    })()}
                   </div>
                 </div>
               )}
+
+              {(() => {
+                if (viewerRole === "faculty" || !viewerMemberId) return null;
+                const myPrivateVideoReviews = reviewList.filter(
+                  (rev) => rev.targetMemberId && rev.targetMemberId === viewerMemberId
+                );
+                if (myPrivateVideoReviews.length === 0) return null;
+
+                return (
+                  <div className="win-window">
+                    <div className="win-titlebar">
+                      <span>Your Private Video Feedback ({myPrivateVideoReviews.length})</span>
+                    </div>
+                    <div className="p-3.5">
+                      <div className="win-well divide-y text-sm" style={{ borderColor: "var(--border)" }}>
+                        {myPrivateVideoReviews.map((rev) => {
+                          const targetIdx = rev.submissionId
+                            ? clips.findIndex((c) => c.id === rev.submissionId)
+                            : rev.targetMemberId
+                            ? clips.findIndex((c) => c.memberId === rev.targetMemberId)
+                            : -1;
+                          return (
+                            <div key={rev.id} className="p-3.5 space-y-1.5">
+                              <div className="flex items-center justify-between flex-wrap gap-2">
+                                <div className="flex items-center flex-wrap gap-2">
+                                  <span className="avatar-chip text-[11px]">
+                                    {getClipInitials(rev.displayName)}
+                                  </span>
+                                  <span className="font-bold text-[var(--text)]">{rev.displayName}</span>
+                                  <span
+                                    className="text-[11px] font-bold px-2 py-0.5 border"
+                                    style={{
+                                      background: "var(--faculty-bg)",
+                                      borderColor: "var(--faculty-border)",
+                                      color: "var(--faculty)",
+                                    }}
+                                  >
+                                    {rev.role === "faculty" ? "Faculty" : "Manager"}
+                                  </span>
+                                  <span
+                                    className="text-[11px] font-bold px-2 py-0.5 border"
+                                    style={{
+                                      background: "var(--ok-bg)",
+                                      borderColor: "var(--ok-border)",
+                                      color: "var(--ok)",
+                                    }}
+                                  >
+                                    Private to you
+                                  </span>
+                                </div>
+                                <div className="flex items-center gap-2">
+                                  {targetIdx >= 0 && targetIdx !== currentIndex && (
+                                    <button
+                                      type="button"
+                                      onClick={() => selectClip(targetIdx, false, 0)}
+                                      className="btn-secondary text-[11px] py-0.5 px-2 min-h-0"
+                                    >
+                                      Jump to clip #{targetIdx + 1}
+                                    </button>
+                                  )}
+                                  <span className="text-xs font-mono-tabular text-[var(--muted)]">
+                                    {rev.createdAtFormatted}
+                                  </span>
+                                </div>
+                              </div>
+                              <p className="text-sm leading-relaxed text-[var(--text)] pl-9">{rev.comment}</p>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })()}
             </div>
 
             {/* Right Dossier: Collapsible Transparency Ledger Window */}

@@ -12,12 +12,14 @@ export default async function ProjectPage({
   params: Promise<{ code: string }>;
 }) {
   const { code } = await params;
-  const workspace = await getProjectWorkspace(code.toLowerCase());
+  const session = await getSession();
+  const workspace = await getProjectWorkspace(code.toLowerCase(), {
+    viewer: session,
+  });
   if (!workspace) {
     notFound();
   }
 
-  const session = await getSession();
   if (!session || session.projectId !== workspace.project.id) {
     return (
       <div className="max-w-[480px] mx-auto px-4 py-14 space-y-4">

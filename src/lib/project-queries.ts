@@ -63,9 +63,36 @@ export interface SprintReviewItem {
   memberCode: string;
   displayName: string;
   role: "manager" | "member" | "faculty";
+  targetMemberId: string | null;
+  targetMemberCode: string | null;
+  targetDisplayName: string | null;
+  submissionId: string | null;
+  submissionFileName: string | null;
   comment: string;
   createdAt: string;
   createdAtFormatted: string;
+}
+
+export interface ReviewViewer {
+  projectId: string;
+  memberId: string;
+  role: "manager" | "member" | "faculty";
+}
+
+export function filterReviewsForViewer(
+  reviews: SprintReviewItem[],
+  payloadProjectId: string,
+  viewer?: ReviewViewer | null
+): SprintReviewItem[] {
+  if (!viewer || viewer.projectId !== payloadProjectId) {
+    return [];
+  }
+  return reviews.filter((r) => {
+    if (!r.targetMemberId) {
+      return true;
+    }
+    return r.targetMemberId === viewer.memberId || viewer.role === "faculty";
+  });
 }
 
 export interface SprintWorkspaceData {
@@ -141,6 +168,11 @@ interface RawReviewRow {
   member_code: string;
   display_name: string;
   role: "manager" | "member" | "faculty";
+  target_member_id: string | null;
+  target_member_code: string | null;
+  target_display_name: string | null;
+  submission_id: string | null;
+  submission_file_name: string | null;
   comment: string;
   created_at: string;
 }
@@ -161,10 +193,10 @@ interface RawLogRow {
  */
 export async function getProjectWorkspace(
   projectCode: string,
-  options?: { fresh?: boolean }
+  options?: { fresh?: boolean; viewer?: ReviewViewer | null }
 ) {
   const code = projectCode.toLowerCase();
-  return cachedQuery({
+  const base = await cachedQuery({
     key: `workspace:${code}`,
     tags: [`project:${code}`],
     memoryTtlMs: 30_000,
@@ -219,9 +251,13 @@ export async function getProjectWorkspace(
              (SELECT json_agg(rv ORDER BY rv.created_at DESC)
               FROM (
                 SELECT r.id, r.sprint_id, r.member_id, m.member_code, m.display_name, m.role,
+                       r.target_member_id, tm.member_code AS target_member_code, tm.display_name AS target_display_name,
+                       r.submission_id, ts.file_name AS submission_file_name,
                        r.comment, r.created_at
                 FROM sprint_reviews r
                 JOIN members m ON m.id = r.member_id
+                LEFT JOIN members tm ON tm.id = r.target_member_id
+                LEFT JOIN submissions ts ON ts.id = r.submission_id
                 JOIN sprints sp ON sp.id = r.sprint_id
                 WHERE sp.project_id = p.id
                 ORDER BY r.created_at DESC
@@ -315,6 +351,11 @@ export async function getProjectWorkspace(
               memberCode: r.member_code,
               displayName: r.display_name,
               role: r.role,
+              targetMemberId: r.target_member_id || null,
+              targetMemberCode: r.target_member_code || null,
+              targetDisplayName: r.target_display_name || null,
+              submissionId: r.submission_id || null,
+              submissionFileName: r.submission_file_name || null,
               comment: r.comment,
               createdAt: iso,
               createdAtFormatted: formatInTimeZone(iso, projectTz),
@@ -374,6 +415,15 @@ export async function getProjectWorkspace(
       };
     },
   });
+
+  if (!base) return null;
+  return {
+    ...base,
+    sprints: base.sprints.map((sp) => ({
+      ...sp,
+      reviews: filterReviewsForViewer(sp.reviews, base.project.id, options?.viewer),
+    })),
+  };
 }
 
 async function getCachedWatchPayload(watchId: string) {
@@ -389,7 +439,7 @@ async function getCachedWatchPayload(watchId: string) {
         `SELECT
            sp.id AS sprint_id, sp.project_id, sp.sprint_number, sp.title,
            sp.deadline_at, sp.watch_id, sp.is_public,
-           p.code AS project_code, p.name AS project_name, p.description AS project_description, p.timezone AS project_timezone,
+           p.code AS project_code, p.name AS project_name, p.description AS project_description, p.timezone AS project_timezone, p.is_archived AS project_archived,
            COALESCE(
              (SELECT json_agg(m ORDER BY CASE WHEN m.role = 'manager' THEN 0 ELSE 1 END, m.created_at ASC)
               FROM (SELECT id, member_code, display_name, role, created_at FROM members WHERE project_id = sp.project_id) m),
@@ -412,9 +462,13 @@ async function getCachedWatchPayload(watchId: string) {
              (SELECT json_agg(rv ORDER BY rv.created_at DESC)
               FROM (
                 SELECT r.id, r.sprint_id, r.member_id, m.member_code, m.display_name, m.role,
+                       r.target_member_id, tm.member_code AS target_member_code, tm.display_name AS target_display_name,
+                       r.submission_id, ts.file_name AS submission_file_name,
                        r.comment, r.created_at
                 FROM sprint_reviews r
                 JOIN members m ON m.id = r.member_id
+                LEFT JOIN members tm ON tm.id = r.target_member_id
+                LEFT JOIN submissions ts ON ts.id = r.submission_id
                 WHERE r.sprint_id = sp.id
                 ORDER BY r.created_at DESC
               ) rv),
@@ -507,6 +561,11 @@ async function getCachedWatchPayload(watchId: string) {
           memberCode: r.member_code,
           displayName: r.display_name,
           role: r.role,
+          targetMemberId: r.target_member_id || null,
+          targetMemberCode: r.target_member_code || null,
+          targetDisplayName: r.target_display_name || null,
+          submissionId: r.submission_id || null,
+          submissionFileName: r.submission_file_name || null,
           comment: r.comment,
           createdAt: iso,
           createdAtFormatted: formatInTimeZone(iso, projectTz),
@@ -516,6 +575,7 @@ async function getCachedWatchPayload(watchId: string) {
       return {
         watchId: sp.watch_id as string,
         isPublic: Boolean(sp.is_public),
+        isArchived: Boolean(sp.project_archived),
         projectId: sp.project_id as string,
         projectCode: sp.project_code as string,
         projectName: sp.project_name as string,
@@ -536,11 +596,14 @@ async function getCachedWatchPayload(watchId: string) {
   });
 }
 
-export async function getWatchPresentation(watchId: string, viewerProjectId?: string | null) {
+export async function getWatchPresentation(
+  watchId: string,
+  viewer?: ReviewViewer | null
+) {
   const payload = await getCachedWatchPayload(watchId);
   if (!payload) return null;
 
-  const canView = payload.isPublic || (viewerProjectId && viewerProjectId === payload.projectId);
+  const canView = payload.isPublic || (viewer && viewer.projectId === payload.projectId);
   if (!canView) {
     return {
       authorized: false as const,
@@ -552,10 +615,11 @@ export async function getWatchPresentation(watchId: string, viewerProjectId?: st
     };
   }
 
-  const { r2KeyMap: _omit, ...publicPayload } = payload;
+  const { r2KeyMap: _omit, reviews, ...publicPayload } = payload;
   return {
     authorized: true as const,
     ...publicPayload,
+    reviews: filterReviewsForViewer(reviews, payload.projectId, viewer),
   };
 }
 
