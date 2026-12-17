@@ -310,7 +310,7 @@ export default function HomePortal({
                       )}
 
                       <fieldset className="win-groupbox space-y-3">
-                        <legend className="text-xs font-bold px-1.5 text-[var(--text)]">
+                        <legend className="text-[15px] font-bold px-1.5 text-[var(--text)]">
                           Project details
                         </legend>
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
@@ -372,7 +372,7 @@ export default function HomePortal({
                       </fieldset>
 
                       <fieldset className="win-groupbox space-y-3">
-                        <legend className="text-xs font-bold px-1.5 text-[var(--text)]">
+                        <legend className="text-[15px] font-bold px-1.5 text-[var(--text)]">
                           Sprint schedule
                         </legend>
                         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
@@ -417,7 +417,7 @@ export default function HomePortal({
                       </fieldset>
 
                       <fieldset className="win-groupbox space-y-3">
-                        <legend className="text-xs font-bold px-1.5 text-[var(--text)]">
+                        <legend className="text-[15px] font-bold px-1.5 text-[var(--text)]">
                           Project manager credentials
                         </legend>
                         <p className="text-xs" style={{ color: "var(--muted)" }}>
@@ -451,7 +451,7 @@ export default function HomePortal({
 
                       <fieldset className="win-groupbox space-y-3">
                         <div className="flex items-center justify-between gap-2">
-                          <span className="text-xs font-bold text-[var(--text)]">
+                          <span className="text-[15px] font-bold text-[var(--text)]">
                             Project members &amp; faculty
                           </span>
                           <button

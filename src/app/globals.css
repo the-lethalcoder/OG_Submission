@@ -152,6 +152,14 @@ body {
     padding: 12px;
   }
 
+  .win-groupbox > legend {
+    font-size: 15px;
+    font-weight: 700;
+    line-height: 1.25;
+    padding: 0 6px;
+    color: var(--text);
+  }
+
   .win-statusbar {
     background: var(--surface);
     border-top: 1px solid var(--border);
