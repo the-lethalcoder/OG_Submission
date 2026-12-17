@@ -9,7 +9,6 @@ import {
   extractGoogleDriveId,
   extractYouTubeId,
   parseAllowedSources,
-  probeGoogleDriveDurationSeconds,
   type SubmissionSourceType,
 } from "@/lib/video-links";
 
@@ -88,8 +87,11 @@ export async function POST(req: Request) {
       externalUrl = `https://drive.google.com/file/d/${driveId}/view`;
       fileName = fileName || `Google Drive (${driveId.slice(0, 8)})`;
       contentType = "video/gdrive";
-      if (durationSeconds === null) {
-        durationSeconds = await probeGoogleDriveDurationSeconds(driveId);
+      if (durationSeconds === null || durationSeconds <= 0) {
+        return NextResponse.json(
+          { error: "Video length (mm:ss, e.g. 2:45) is required for Google Drive submissions." },
+          { status: 400 }
+        );
       }
     } else {
       r2Key = String(body.r2Key || "");

@@ -102,12 +102,20 @@ export async function POST(req: Request) {
     }
 
     const otherBytes = Number(checkRes.rows[0].other_bytes) || 0;
-    const projectedBytes = otherBytes + fileSizeBytes;
-    if (projectedBytes > MAX_OVERALL_STORAGE_BYTES) {
-      const remaining = Math.max(0, MAX_OVERALL_STORAGE_BYTES - otherBytes);
+    const remaining = Math.max(0, MAX_OVERALL_STORAGE_BYTES - otherBytes);
+    if (remaining <= 0) {
       return NextResponse.json(
         {
-          error: `Strict 5 GB overall storage limit reached. ${formatBytes(otherBytes)} used, ${formatBytes(remaining)} remaining (this video is ${formatBytes(fileSizeBytes)}).`,
+          error: `R2 storage is completely full (${formatBytes(otherBytes)} / ${formatBytes(MAX_OVERALL_STORAGE_BYTES)} used) and cannot take more uploads.`,
+        },
+        { status: 413 }
+      );
+    }
+    const projectedBytes = otherBytes + fileSizeBytes;
+    if (projectedBytes > MAX_OVERALL_STORAGE_BYTES) {
+      return NextResponse.json(
+        {
+          error: `File size (${formatBytes(fileSizeBytes)}) cannot fit in remaining R2 storage (${formatBytes(remaining)} left of ${formatBytes(MAX_OVERALL_STORAGE_BYTES)}).`,
         },
         { status: 413 }
       );

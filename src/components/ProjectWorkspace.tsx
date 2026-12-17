@@ -383,8 +383,40 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
     router.refresh();
   }
 
+  function handleSelectVideoFile(file: File | null) {
+    if (!file) {
+      setSelectedFile(null);
+      return;
+    }
+    if (!file.type.startsWith("video/")) {
+      setSelectedFile(null);
+      setUploadErr("Please select a video file (MP4, WebM, MOV, etc.).");
+      return;
+    }
+    const available = Math.max(
+      0,
+      (workspace.storage.maxBytes || 0) - (workspace.storage.usedBytes || 0)
+    );
+    if (available <= 0) {
+      setSelectedFile(null);
+      setUploadErr(
+        `R2 storage is completely full (${formatBytes(workspace.storage.usedBytes)} / ${formatBytes(workspace.storage.maxBytes)} used) and cannot take more uploads.`
+      );
+      return;
+    }
+    setSelectedFile(file);
+    if (file.size > available) {
+      setUploadErr(
+        `File too large: ${formatBytes(file.size)} cannot fit in the remaining ${formatBytes(available)} of R2 storage.`
+      );
+    } else {
+      setUploadErr("");
+    }
+  }
+
   function handleDragOver(e: React.DragEvent) {
     e.preventDefault();
+    if (isR2Full) return;
     setIsDragOver(true);
   }
 
@@ -396,13 +428,8 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
   function handleDrop(e: React.DragEvent) {
     e.preventDefault();
     setIsDragOver(false);
-    const file = e.dataTransfer.files[0];
-    if (file && file.type.startsWith("video/")) {
-      setSelectedFile(file);
-      setUploadErr("");
-    } else {
-      setUploadErr("Please drop a video file (MP4, WebM, MOV, etc.).");
-    }
+    const file = e.dataTransfer.files[0] ?? null;
+    handleSelectVideoFile(file);
   }
 
   async function handleUpload(e: React.FormEvent) {
@@ -410,6 +437,10 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
     if (!activeSprint) return;
     if (sourceType === "r2" && !selectedFile) return;
     if ((sourceType === "youtube" || sourceType === "drive") && !externalUrl.trim()) return;
+    if (sourceType === "drive" && !parseDurationInput(externalDuration)) {
+      setUploadErr("Please enter the video length in mm:ss (e.g. 2:45) for Google Drive submissions.");
+      return;
+    }
 
     // Client-side pre-validation: video type + remaining 5 GB quota
     if (sourceType === "r2" && selectedFile) {
@@ -418,11 +449,16 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
         setUploading(false);
         return;
       }
-      const remainingBytes =
-        workspace.storage.maxBytes - workspace.storage.usedBytes;
+      if (remainingBytes <= 0) {
+        setUploadErr(
+          `R2 storage is completely full (${formatBytes(workspace.storage.usedBytes)} / ${formatBytes(workspace.storage.maxBytes)} used) and cannot take more uploads.`
+        );
+        setUploading(false);
+        return;
+      }
       if (selectedFile.size > remainingBytes) {
         setUploadErr(
-          `File too large: ${formatBytes(selectedFile.size)} exceeds remaining storage of ${formatBytes(remainingBytes)} (5 GB overall cap).`
+          `File too large: ${formatBytes(selectedFile.size)} cannot fit in the remaining ${formatBytes(remainingBytes)} of R2 storage (5.0 GB overall cap).`
         );
         setUploading(false);
         return;
@@ -1000,6 +1036,14 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
   );
   const isSprintLocked = Boolean(activeSprint?.lockAfterDeadline && isDeadlinePassed);
 
+  const remainingBytes = Math.max(
+    0,
+    (workspace.storage.maxBytes || 0) - (workspace.storage.usedBytes || 0)
+  );
+  const isR2Full = remainingBytes <= 0;
+  const selectedFileExceedsQuota = Boolean(
+    sourceType === "r2" && selectedFile && selectedFile.size > remainingBytes
+  );
   const storagePct = Math.min(
     100,
     Math.round(
@@ -1185,6 +1229,15 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
                 }}
               />
             </div>
+            {isR2Full ? (
+              <p className="text-[11px] font-bold" style={{ color: "var(--warn)" }}>
+                R2 storage full — delete an R2 video or use YouTube/Drive links.
+              </p>
+            ) : storagePct >= 90 ? (
+              <p className="text-[11px] font-mono-tabular font-bold" style={{ color: "var(--amber)" }}>
+                {formatBytes(remainingBytes)} remaining
+              </p>
+            ) : null}
           </div>
         </div>
       </section>
@@ -1756,6 +1809,27 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
                       )}
 
                       {sourceType === "r2" ? (
+                        isR2Full ? (
+                          <div
+                            role="alert"
+                            className="p-4 border text-xs sm:text-sm space-y-1.5"
+                            style={{
+                              background: "var(--warn-bg)",
+                              borderColor: "var(--warn-border)",
+                              color: "var(--warn)",
+                            }}
+                          >
+                            <p className="font-bold">
+                              R2 storage is completely full ({formatBytes(workspace.storage.usedBytes)} / {formatBytes(workspace.storage.maxBytes)} used).
+                            </p>
+                            <p className="text-xs">
+                              No more R2 video uploads can be accepted. Delete an existing R2 submission to free space
+                              {activeSprint.allowedSources.some((s) => s !== "r2")
+                                ? " or switch to YouTube / Google Drive above."
+                                : "."}
+                            </p>
+                          </div>
+                        ) : (
                         <div
                           onDragOver={handleDragOver}
                           onDragLeave={handleDragLeave}
@@ -1785,7 +1859,7 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
                               {isDragOver ? "Drop video to upload" : "Drop sprint video here"}
                             </p>
                             <p className="text-xs mt-0.5" style={{ color: "var(--muted)" }}>
-                              or click to browse (MP4, WebM, MOV)
+                              or click to browse (MP4, WebM, MOV — {formatBytes(remainingBytes)} R2 space left)
                             </p>
                           </div>
                           <input
@@ -1793,7 +1867,7 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
                             type="file"
                             accept="video/*"
                             className="hidden"
-                            onChange={(e) => setSelectedFile(e.target.files?.[0] ?? null)}
+                            onChange={(e) => handleSelectVideoFile(e.target.files?.[0] ?? null)}
                             required
                           />
                           <button
@@ -1807,20 +1881,29 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
                             Browse files
                           </button>
                           {selectedFile && (
-                            <div className="flex flex-wrap items-center justify-center gap-2 text-xs font-mono-tabular px-3 py-1.5 win-well text-[var(--text)]">
-                              <span className="font-bold truncate max-w-[220px]" style={{ color: "var(--accent)" }}>
+                            <div
+                              className="flex flex-wrap items-center justify-center gap-2 text-xs font-mono-tabular px-3 py-1.5 win-well"
+                              style={{
+                                color: selectedFileExceedsQuota ? "var(--warn)" : "var(--text)",
+                                borderColor: selectedFileExceedsQuota ? "var(--warn-border)" : undefined,
+                              }}
+                            >
+                              <span
+                                className="font-bold truncate max-w-[220px]"
+                                style={{ color: selectedFileExceedsQuota ? "var(--warn)" : "var(--accent)" }}
+                              >
                                 {selectedFile.name}
                               </span>
                               <span>{formatBytes(selectedFile.size)}</span>
-                              <span style={{ color: "var(--muted)" }}>
-                                ({formatBytes(
-                                  Math.max(0, workspace.storage.maxBytes - workspace.storage.usedBytes)
-                                )}{" "}
-                                left)
+                              <span style={{ color: selectedFileExceedsQuota ? "var(--warn)" : "var(--muted)" }}>
+                                {selectedFileExceedsQuota
+                                  ? `(Exceeds ${formatBytes(remainingBytes)} left)`
+                                  : `(${formatBytes(remainingBytes)} left)`}
                               </span>
                             </div>
                           )}
                         </div>
+                        )
                       ) : (
                         <div className="space-y-3">
                           <div>
@@ -1861,7 +1944,9 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
                             </div>
                             <div>
                               <label className="field-label" htmlFor="external-video-duration">
-                                Length (mm:ss, optional)
+                                {sourceType === "drive"
+                                  ? "Length (mm:ss, required)"
+                                  : "Length (mm:ss, optional)"}
                               </label>
                               <input
                                 id="external-video-duration"
@@ -1869,7 +1954,15 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
                                 value={externalDuration}
                                 onChange={(e) => setExternalDuration(e.target.value)}
                                 placeholder="e.g. 2:45"
+                                required={sourceType === "drive"}
                               />
+                              {sourceType === "drive" &&
+                                externalDuration.trim().length > 0 &&
+                                !parseDurationInput(externalDuration) && (
+                                  <p className="text-[11px] font-bold mt-1" style={{ color: "var(--warn)" }}>
+                                    Enter a valid length like 2:45 or 1:05:30.
+                                  </p>
+                                )}
                             </div>
                           </div>
                         </div>
@@ -1907,12 +2000,19 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
                         type="submit"
                         disabled={
                           uploading ||
-                          (sourceType === "r2" ? !selectedFile : !externalUrl.trim())
+                          (sourceType === "r2"
+                            ? isR2Full || !selectedFile || selectedFileExceedsQuota
+                            : !externalUrl.trim() ||
+                              (sourceType === "drive" && !parseDurationInput(externalDuration)))
                         }
                         className="btn-primary w-full"
                       >
                         {uploading
                           ? "Submitting..."
+                          : sourceType === "r2" && isR2Full
+                          ? "R2 storage full"
+                          : sourceType === "r2" && selectedFileExceedsQuota
+                          ? "File exceeds remaining R2 space"
                           : mySubmission
                           ? "Replace my sprint submission"
                           : sourceType === "r2"
@@ -1926,7 +2026,11 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
               {submitWinOpen && (
                 <div className="win-statusbar mt-auto">
                   <span className="win-statusbar-cell flex-1">
-                    {isSprintLocked ? "Sprint locked" : "Submission ready"}
+                    {isSprintLocked
+                      ? "Sprint locked"
+                      : sourceType === "r2" && isR2Full
+                      ? "R2 storage full"
+                      : "Submission ready"}
                   </span>
                   <span className="win-statusbar-cell font-mono">
                     {orderedSubs.length}/{presentingMemberCount} members
