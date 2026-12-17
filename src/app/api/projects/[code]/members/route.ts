@@ -60,7 +60,7 @@ export async function POST(
       [session.projectId, memberCode, displayName, role, hashPassword(password)]
     );
 
-    invalidateProjectAndWatchCache({ projectCode: session.projectCode });
+    invalidateProjectAndWatchCache({ projectCode: session.projectCode, projectsList: true });
 
     return NextResponse.json({ member: inserted.rows[0] }, { status: 201 });
   } catch (error) {

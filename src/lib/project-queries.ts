@@ -661,40 +661,113 @@ export function invalidateProjectAndWatchCache(params: {
   if (tags.length > 0) invalidateCacheTags(tags);
 }
 
+export interface ProjectDirectoryMember {
+  id: string;
+  memberCode: string;
+  displayName: string;
+  role: "manager" | "member" | "faculty";
+}
+
 export interface ProjectListItem {
   code: string;
   name: string;
+  memberCount: number;
   sprintCount: number;
   submissionCount: number;
   isArchived: boolean;
+  createdAt: string;
+  members: ProjectDirectoryMember[];
 }
 
-export async function getPublicProjectList(): Promise<ProjectListItem[]> {
+/**
+ * Returns only the projects managed by the signed-in manager along with the
+ * associated members (excluding password hashes) for each of those projects.
+ */
+export async function getManagerProjectList(params: {
+  managerMemberCode: string;
+  currentProjectId: string;
+}): Promise<ProjectListItem[]> {
+  const normalizedCode = params.managerMemberCode.trim().toLowerCase();
+  const currentProjectId = params.currentProjectId;
+
   return cachedQuery({
-    key: "projects:list",
+    key: `projects:manager:${normalizedCode}:${currentProjectId}`,
     tags: ["projects:list"],
     memoryTtlMs: 30_000,
     fetcher: async () => {
       await ensureSchema();
       const pool = getPool();
       const res = await pool.query(
-        `SELECT p.code, p.name, p.is_archived,
+        `SELECT p.id,
+                p.code,
+                p.name,
+                p.is_archived,
+                p.created_at,
                 COUNT(DISTINCT sp.id)::int AS sprint_count,
                 COUNT(DISTINCT sub.id)::int AS submission_count
          FROM projects p
          LEFT JOIN sprints sp ON sp.project_id = p.id
          LEFT JOIN submissions sub ON sub.sprint_id = sp.id
+         WHERE p.id = $1
+            OR EXISTS (
+              SELECT 1
+              FROM members mgr
+              WHERE mgr.project_id = p.id
+                AND mgr.role = 'manager'
+                AND LOWER(mgr.member_code) = LOWER($2)
+            )
          GROUP BY p.id
          ORDER BY p.created_at DESC
-         LIMIT 25`
+         LIMIT 500`,
+        [currentProjectId, normalizedCode]
       );
-      return res.rows.map((r) => ({
-        code: r.code as string,
-        name: r.name as string,
-        sprintCount: Number(r.sprint_count),
-        submissionCount: Number(r.submission_count),
-        isArchived: Boolean(r.is_archived),
-      }));
+
+      if (res.rows.length === 0) {
+        return [];
+      }
+
+      const projectIds = res.rows.map((r) => r.id as string);
+      const membersRes = await pool.query(
+        `SELECT project_id, id, member_code, display_name, role
+         FROM members
+         WHERE project_id = ANY($1::uuid[])
+         ORDER BY
+           CASE role
+             WHEN 'manager' THEN 0
+             WHEN 'faculty' THEN 1
+             ELSE 2
+           END,
+           created_at ASC`,
+        [projectIds]
+      );
+
+      const membersByProject = new Map<string, ProjectDirectoryMember[]>();
+      for (const row of membersRes.rows) {
+        const pid = row.project_id as string;
+        const list = membersByProject.get(pid) ?? [];
+        list.push({
+          id: row.id as string,
+          memberCode: row.member_code as string,
+          displayName: row.display_name as string,
+          role: row.role as "manager" | "member" | "faculty",
+        });
+        membersByProject.set(pid, list);
+      }
+
+      return res.rows.map((r) => {
+        const pid = r.id as string;
+        const members = membersByProject.get(pid) ?? [];
+        return {
+          code: r.code as string,
+          name: r.name as string,
+          memberCount: members.length,
+          sprintCount: Number(r.sprint_count),
+          submissionCount: Number(r.submission_count),
+          isArchived: Boolean(r.is_archived),
+          createdAt: new Date(r.created_at as string).toISOString(),
+          members,
+        };
+      });
     },
   });
 }

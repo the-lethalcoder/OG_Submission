@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import type { SessionPayload } from "@/lib/auth";
@@ -32,6 +32,30 @@ export default function HomePortal({
   const [dirOpen, setDirOpen] = useState(true);
   const [watchOpen, setWatchOpen] = useState(true);
   const [guideOpen, setGuideOpen] = useState(true);
+  const signinWindowRef = useRef<HTMLDivElement | null>(null);
+
+  // Projects Directory controls (manager-only)
+  const [dirSearch, setDirSearch] = useState("");
+  const [dirStatusFilter, setDirStatusFilter] = useState<"all" | "active" | "archived">("all");
+  const [dirPage, setDirPage] = useState(1);
+  const DIR_PAGE_SIZE = 6;
+
+  const dirFilteredProjects = useMemo(() => {
+    const query = dirSearch.trim().toLowerCase();
+    return projects.filter((p) => {
+      if (dirStatusFilter === "active" && p.isArchived) return false;
+      if (dirStatusFilter === "archived" && !p.isArchived) return false;
+
+      if (query) {
+        const memberText = p.members
+          .map((m) => `${m.displayName} ${m.memberCode} ${m.role}`)
+          .join(" ");
+        const haystack = `${p.name} ${p.code} ${memberText}`.toLowerCase();
+        if (!haystack.includes(query)) return false;
+      }
+      return true;
+    });
+  }, [projects, dirSearch, dirStatusFilter]);
 
   // Create Project state
   const [projectName, setProjectName] = useState("");
@@ -154,7 +178,10 @@ export default function HomePortal({
         }`}
       >
         {/* Left Main Program Window */}
-        <div className={tab === "create" ? "lg:col-span-12" : "lg:col-span-7 flex flex-col"}>
+        <div
+          ref={signinWindowRef}
+          className={tab === "create" ? "lg:col-span-12" : "lg:col-span-7 flex flex-col"}
+        >
           <div className={`win-window ${tab === "signin" ? "flex-1 flex flex-col" : ""}`}>
             <div className={`win-titlebar ${!portalOpen ? "win-titlebar-inactive" : ""}`}>
               <span>
@@ -525,101 +552,299 @@ export default function HomePortal({
 
         {/* Right Side / Secondary Desktop Utility Windows */}
         <aside className="contents">
-          {projects.length > 0 && (
-            <div className="win-window lg:col-span-12 order-last">
-              <div className={`win-titlebar ${!dirOpen ? "win-titlebar-inactive" : ""}`}>
-                <span>Projects Directory ({projects.length})</span>
-                <button
-                  type="button"
-                  onClick={() => setDirOpen((v) => !v)}
-                  className="win-chrome-btn"
-                  aria-label={dirOpen ? "Collapse directory window" : "Expand directory window"}
+          {session?.role === "manager" && projects.length > 0 && (() => {
+            const totalFiltered = dirFilteredProjects.length;
+            const totalPages = Math.max(1, Math.ceil(totalFiltered / DIR_PAGE_SIZE));
+            const safePage = Math.min(dirPage, totalPages);
+            const startIdx = (safePage - 1) * DIR_PAGE_SIZE;
+            const visibleProjects = dirFilteredProjects.slice(startIdx, startIdx + DIR_PAGE_SIZE);
+
+            const statusOptions = [
+              { value: "all", label: "All status" },
+              { value: "active", label: "Active only" },
+              { value: "archived", label: "Archived only" },
+            ];
+
+            const renderProjectCard = (p: ProjectListItem) => {
+              const isSelected = selectedProjectCode === p.code && tab === "signin";
+              const isCurrentSession = session?.projectCode === p.code;
+              const initials = (p.name || p.code)
+                .trim()
+                .split(/\s+/)
+                .slice(0, 2)
+                .map((w) => w[0]?.toUpperCase() || "")
+                .join("");
+
+              return (
+                <div
+                  key={p.code}
+                  className="border flex flex-col justify-between gap-2.5 p-3"
+                  style={{
+                    background: isSelected ? "var(--accent)" : "var(--surface)",
+                    color: isSelected ? "var(--on-accent)" : "var(--text)",
+                    borderColor: isSelected ? "var(--accent)" : "var(--control-border)",
+                  }}
                 >
-                  {dirOpen ? "_" : "+"}
-                </button>
-              </div>
-              {dirOpen && (
-                <div className="p-3.5 space-y-2.5">
-                  <p className="text-xs" style={{ color: "var(--muted)" }}>
-                    Click a project to fill its Project Code for sign-in.
-                  </p>
-                  <div className="win-well p-2 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 max-h-72 overflow-y-auto">
-                    {projects.map((p) => {
-                      const isSelected = selectedProjectCode === p.code && tab === "signin";
-                      const initials = (p.name || p.code)
-                        .trim()
-                        .split(/\s+/)
-                        .slice(0, 2)
-                        .map((w) => w[0]?.toUpperCase() || "")
-                        .join("");
-                      return (
-                        <button
-                          key={p.code}
-                          type="button"
-                          onClick={() => {
-                            setSelectedProjectCode(p.code);
-                            setTab("signin");
-                            setPortalOpen(true);
-                          }}
-                          className="w-full text-left p-2 flex items-center gap-2.5 cursor-pointer border-0"
-                          style={{
-                            background: isSelected ? "var(--accent)" : "transparent",
-                            color: isSelected ? "var(--on-accent)" : "var(--text)",
-                          }}
-                        >
-                          <span
-                            className="w-7 h-7 flex items-center justify-center text-[11px] font-bold shrink-0 border"
-                            style={
-                              isSelected
-                                ? {
-                                    background: "var(--surface)",
-                                    color: "var(--text)",
-                                    borderColor: "var(--control-border)",
-                                  }
-                                : {
-                                    background: "var(--accent)",
-                                    color: "var(--on-accent)",
-                                    borderColor: "var(--control-border)",
-                                  }
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedProjectCode(p.code);
+                      setTab("signin");
+                      setPortalOpen(true);
+                      signinWindowRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+                    }}
+                    className="w-full text-left flex items-start gap-2.5 cursor-pointer border-0 bg-transparent p-0"
+                    style={{ color: "inherit" }}
+                  >
+                    <span
+                      className="w-7 h-7 flex items-center justify-center text-[11px] font-bold shrink-0 border"
+                      style={
+                        isSelected
+                          ? {
+                              background: "var(--surface)",
+                              color: "var(--text)",
+                              borderColor: "var(--control-border)",
                             }
+                          : {
+                              background: "var(--accent)",
+                              color: "var(--on-accent)",
+                              borderColor: "var(--control-border)",
+                            }
+                      }
+                    >
+                      {initials || "OG"}
+                    </span>
+                    <div className="min-w-0 flex-1 space-y-0.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-sm font-bold truncate">{p.name}</span>
+                        {isCurrentSession && (
+                          <span
+                            className="text-[10px] font-bold px-1 py-0.5 border shrink-0"
+                            style={{
+                              background: "var(--ok-bg)",
+                              borderColor: "var(--ok-border)",
+                              color: "var(--ok)",
+                            }}
                           >
-                            {initials || "OG"}
+                            Current
                           </span>
-                          <div className="min-w-0 flex-1">
-                            <div className="flex items-center gap-1.5">
-                              <span className="text-sm font-bold truncate">{p.name}</span>
-                              {p.isArchived && (
-                                <span
-                                  className="text-[10px] font-bold px-1 py-0.5 border shrink-0"
-                                  style={{
-                                    background: "var(--amber-bg)",
-                                    borderColor: "var(--amber-border)",
-                                    color: "var(--amber)",
-                                  }}
-                                >
-                                  Archived
-                                </span>
-                              )}
+                        )}
+                        {p.isArchived && (
+                          <span
+                            className="text-[10px] font-bold px-1 py-0.5 border shrink-0"
+                            style={{
+                              background: "var(--amber-bg)",
+                              borderColor: "var(--amber-border)",
+                              color: "var(--amber)",
+                            }}
+                          >
+                            Archived
+                          </span>
+                        )}
+                      </div>
+                      <div
+                        className="text-[11px] font-mono-tabular truncate"
+                        style={{ color: isSelected ? "#e5e7eb" : "var(--muted)" }}
+                      >
+                        Code: <span className="font-bold">{p.code}</span>
+                      </div>
+                    </div>
+                  </button>
+
+                  <div className="space-y-1 flex-1 flex flex-col">
+                    <div
+                      className="text-[11px] font-bold flex items-center justify-between"
+                      style={{ color: isSelected ? "#e5e7eb" : "var(--muted)" }}
+                    >
+                      <span>Associated members ({p.members.length})</span>
+                    </div>
+                    <ul
+                      className="win-well divide-y text-[11px] max-h-36 overflow-y-auto flex-1"
+                      style={{
+                        borderColor: "var(--border)",
+                        color: "var(--text)",
+                      }}
+                    >
+                      {p.members.map((m) => {
+                        const roleLabel =
+                          m.role === "manager"
+                            ? "Manager"
+                            : m.role === "faculty"
+                            ? "Faculty"
+                            : "Member";
+                        const roleStyle =
+                          m.role === "manager"
+                            ? {
+                                background: "var(--accent-soft)",
+                                borderColor: "var(--accent-border)",
+                                color: "var(--accent-text)",
+                              }
+                            : m.role === "faculty"
+                            ? {
+                                background: "var(--amber-bg)",
+                                borderColor: "var(--amber-border)",
+                                color: "var(--amber)",
+                              }
+                            : {
+                                background: "var(--surface)",
+                                borderColor: "var(--border)",
+                                color: "var(--muted)",
+                              };
+
+                        return (
+                          <li
+                            key={m.id}
+                            className="px-2 py-1 flex items-center justify-between gap-2"
+                          >
+                            <div className="min-w-0 truncate">
+                              <span className="font-bold text-[var(--text)]">
+                                {m.displayName}
+                              </span>{" "}
+                              <span
+                                className="font-mono-tabular"
+                                style={{ color: "var(--muted)" }}
+                              >
+                                ({m.memberCode})
+                              </span>
                             </div>
-                            <div
-                              className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] font-mono-tabular"
-                              style={{
-                                color: isSelected ? "#e5e7eb" : "var(--muted)",
-                              }}
+                            <span
+                              className="text-[10px] font-bold px-1 py-0.5 border shrink-0"
+                              style={roleStyle}
                             >
-                              <span className="truncate">{p.code}</span>
-                              <span>{p.sprintCount} sprints</span>
-                              <span>{p.submissionCount} clips</span>
-                            </div>
-                          </div>
-                        </button>
-                      );
-                    })}
+                              {roleLabel}
+                            </span>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </div>
+
+                  <div
+                    className="pt-1.5 border-t flex items-center justify-between gap-2 text-[11px] font-mono-tabular"
+                    style={{
+                      borderColor: isSelected ? "rgba(255,255,255,0.28)" : "var(--border)",
+                      color: isSelected ? "#e5e7eb" : "var(--muted)",
+                    }}
+                  >
+                    <span className="truncate">
+                      {p.sprintCount} sprints / {p.submissionCount} clips
+                    </span>
+                    {isCurrentSession ? (
+                      <Link
+                        href={`/project/${p.code}`}
+                        className="btn-secondary text-[11px] py-0.5 px-2 no-underline shrink-0"
+                      >
+                        Open
+                      </Link>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedProjectCode(p.code);
+                          setTab("signin");
+                          setPortalOpen(true);
+                          signinWindowRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+                        }}
+                        className="btn-secondary text-[11px] py-0.5 px-2 shrink-0"
+                      >
+                        Select
+                      </button>
+                    )}
                   </div>
                 </div>
-              )}
-            </div>
-          )}
+              );
+            };
+
+            return (
+              <div className="win-window lg:col-span-12 order-last flex flex-col">
+                <div className={`win-titlebar ${!dirOpen ? "win-titlebar-inactive" : ""}`}>
+                  <span>Your Managed Projects Directory ({projects.length})</span>
+                  <button
+                    type="button"
+                    onClick={() => setDirOpen((v) => !v)}
+                    className="win-chrome-btn"
+                    aria-label={dirOpen ? "Collapse directory window" : "Expand directory window"}
+                  >
+                    {dirOpen ? "_" : "+"}
+                  </button>
+                </div>
+                {dirOpen && (
+                  <>
+                    <div className="p-3.5 space-y-3">
+                      <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-center">
+                        <div className="sm:col-span-9">
+                          <input
+                            type="search"
+                            value={dirSearch}
+                            onChange={(e) => {
+                              setDirSearch(e.target.value);
+                              setDirPage(1);
+                            }}
+                            placeholder="Search your project name, code, or associated member..."
+                            aria-label="Search your managed projects"
+                            className="field-input"
+                          />
+                        </div>
+                        <div className="sm:col-span-3">
+                          <DesktopSelect
+                            ariaLabel="Filter by project status"
+                            value={dirStatusFilter}
+                            options={statusOptions}
+                            onChange={(val) => {
+                              setDirStatusFilter(val as "all" | "active" | "archived");
+                              setDirPage(1);
+                            }}
+                          />
+                        </div>
+                      </div>
+
+                      {visibleProjects.length === 0 ? (
+                        <div className="win-well p-6 text-center text-sm" style={{ color: "var(--muted)" }}>
+                          No managed projects match your current filter.
+                        </div>
+                      ) : (
+                        <div className="win-well p-2.5 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 items-stretch">
+                          {visibleProjects.map(renderProjectCard)}
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="win-statusbar mt-auto flex-wrap gap-y-1">
+                      <span className="win-statusbar-cell flex-1">
+                        Showing {visibleProjects.length} of {totalFiltered} projects you manage
+                      </span>
+                      <span className="win-statusbar-cell font-mono">
+                        Manager-only view
+                      </span>
+                      {totalPages > 1 && (
+                        <div className="flex items-center gap-1 ml-auto">
+                          <button
+                            type="button"
+                            disabled={safePage <= 1}
+                            onClick={() => setDirPage((p) => Math.max(1, p - 1))}
+                            className="btn-secondary text-[11px] py-0.5 px-2"
+                          >
+                            Prev
+                          </button>
+                          <span className="text-[11px] font-mono-tabular px-1.5">
+                            Page {safePage}/{totalPages}
+                          </span>
+                          <button
+                            type="button"
+                            disabled={safePage >= totalPages}
+                            onClick={() => setDirPage((p) => Math.min(totalPages, p + 1))}
+                            className="btn-secondary text-[11px] py-0.5 px-2"
+                          >
+                            Next
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  </>
+                )}
+              </div>
+            );
+          })()}
 
           <div
             className={
