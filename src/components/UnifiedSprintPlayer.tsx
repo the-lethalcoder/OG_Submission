@@ -139,7 +139,7 @@ export default function UnifiedSprintPlayer({
       ? driveApiKey
         ? `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(
             activeClip.externalId
-          )}?alt=media&key=${encodeURIComponent(driveApiKey)}`
+          )}?alt=media&acknowledgeAbuse=true&key=${encodeURIComponent(driveApiKey)}`
         : `https://drive.usercontent.google.com/download?id=${encodeURIComponent(
             activeClip.externalId
           )}&export=download&confirm=t`
