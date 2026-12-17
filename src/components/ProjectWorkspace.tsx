@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import type { SessionPayload } from "@/lib/auth";
 import type {
   MemberSummary,
+  SprintReviewItem,
   SprintWorkspaceData,
   SubmissionItem,
   SubmissionLogEntry,
@@ -341,14 +342,17 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
   const [updatingTz, setUpdatingTz] = useState(false);
   const [togglingArchive, setTogglingArchive] = useState(false);
 
-  // Audit log pagination state
+  // Audit log & feedback pagination state
   const [logPage, setLogPage] = useState(1);
   const [logPageSize, setLogPageSize] = useState(5);
+  const [feedbackPage, setFeedbackPage] = useState(1);
+  const [feedbackPageSize, setFeedbackPageSize] = useState(5);
 
   // Desktop 90 collapsible windows
   const [submitWinOpen, setSubmitWinOpen] = useState(true);
   const [serialWinOpen, setSerialWinOpen] = useState(true);
   const [ledgerWinOpen, setLedgerWinOpen] = useState(true);
+  const [feedbackWinOpen, setFeedbackWinOpen] = useState(true);
   const [teamWinOpen, setTeamWinOpen] = useState(true);
   const [logWinOpen, setLogWinOpen] = useState(true);
 
@@ -728,6 +732,10 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
   }
 
   useEffect(() => {
+    setFeedbackPage(1);
+  }, [activeSprint?.id]);
+
+  useEffect(() => {
     if (!activeSprint) return;
     setReviewTargetSubId((prev) => {
       if (prev === "all") return "all";
@@ -756,6 +764,18 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
         setReviewErr(data.error || "Could not save feedback.");
         return;
       }
+      if (data.review) {
+        const createdReview = data.review as SprintReviewItem;
+        setWorkspace((prev) => ({
+          ...prev,
+          sprints: prev.sprints.map((sp) =>
+            sp.id === activeSprint.id
+              ? { ...sp, reviews: [createdReview, ...sp.reviews] }
+              : sp
+          ),
+        }));
+      }
+      setFeedbackPage(1);
       setReviewComment("");
       await refreshWorkspace();
     } catch {
@@ -1533,7 +1553,7 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
                       )}
                     </div>
 
-                    <form onSubmit={handlePostReview} className="space-y-3">
+                    <form onSubmit={handlePostReview} className="space-y-3 flex-1 flex flex-col">
                       {reviewErr && (
                         <div
                           className="text-xs px-3 py-2 border font-bold"
@@ -1567,8 +1587,8 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
                         />
                       </div>
                       <textarea
-                        rows={3}
-                        className="field-input text-sm"
+                        rows={4}
+                        className="field-input text-sm flex-1"
                         value={reviewComment}
                         onChange={(e) => setReviewComment(e.target.value)}
                         placeholder={
@@ -1581,7 +1601,7 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
                       <button
                         type="submit"
                         disabled={savingReview || !reviewComment.trim()}
-                        className="btn-primary w-full"
+                        className="btn-primary w-full mt-auto"
                       >
                         {savingReview
                           ? "Posting feedback..."
@@ -1590,54 +1610,6 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
                           : "Send private feedback"}
                       </button>
                     </form>
-
-                    {activeSprint.reviews.length > 0 && (
-                      <div className="pt-3 border-t space-y-2.5 flex-1 flex flex-col" style={{ borderColor: "var(--border)" }}>
-                        <h3 className="text-xs font-bold text-[var(--text)]">
-                          Sent feedback ({activeSprint.reviews.length})
-                        </h3>
-                        <ul className="win-well divide-y text-xs flex-1 max-h-[420px] overflow-y-auto" style={{ borderColor: "var(--border)" }}>
-                          {activeSprint.reviews.map((rev) => (
-                            <li key={rev.id} className="p-2.5 space-y-1">
-                              <div className="flex flex-wrap items-center justify-between gap-2">
-                                <div className="flex items-center flex-wrap gap-1.5">
-                                  <span className="font-bold text-[var(--text)]">
-                                    {rev.displayName} ({rev.role === "faculty" ? "Faculty" : "Manager"})
-                                  </span>
-                                  {rev.targetDisplayName ? (
-                                    <span
-                                      className="text-[11px] font-bold px-1.5 py-0.5 border"
-                                      style={{
-                                        color: "var(--ok)",
-                                        background: "var(--ok-bg)",
-                                        borderColor: "var(--ok-border)",
-                                      }}
-                                    >
-                                      Private to {rev.targetDisplayName}
-                                    </span>
-                                  ) : (
-                                    <span
-                                      className="text-[11px] font-bold px-1.5 py-0.5 border"
-                                      style={{
-                                        color: "var(--accent)",
-                                        background: "var(--accent-soft)",
-                                        borderColor: "var(--accent-border)",
-                                      }}
-                                    >
-                                      For all members
-                                    </span>
-                                  )}
-                                </div>
-                                <span className="font-mono-tabular" style={{ color: "var(--muted)" }}>
-                                  {rev.createdAtFormatted}
-                                </span>
-                              </div>
-                              <p className="text-xs text-[var(--text)] leading-relaxed">{rev.comment}</p>
-                            </li>
-                          ))}
-                        </ul>
-                      </div>
-                    )}
                   </div>
                 )}
                 {submitWinOpen && (
@@ -1646,7 +1618,7 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
                       {isSprintLocked ? "Sprint locked" : "Faculty review mode"}
                     </span>
                     <span className="win-statusbar-cell font-mono">
-                      {orderedSubs.length} submitted
+                      {activeSprint.reviews.length} feedback posted
                     </span>
                   </div>
                 )}
@@ -2273,55 +2245,152 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
             )}
           </section>
 
-          {!isFaculty && activeSprint.reviews.length > 0 && (
-            <section className="win-window">
-              <div className="win-titlebar">
-                <span>Faculty &amp; Reviewer Feedback ({activeSprint.title})</span>
-              </div>
-              <div className="p-4">
-                <ul className="win-well divide-y text-sm flex-1 max-h-[420px] overflow-y-auto" style={{ borderColor: "var(--border)" }}>
-                  {activeSprint.reviews.map((rev) => (
-                    <li key={rev.id} className="p-3 space-y-1">
-                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                        <div className="flex items-center flex-wrap gap-2">
-                          <span className="font-bold text-[var(--text)]">
-                            {rev.displayName} ({rev.role === "faculty" ? "Faculty" : "Manager"})
+          <section className="win-window flex flex-col">
+            <div className={`win-titlebar ${!feedbackWinOpen ? "win-titlebar-inactive" : ""}`}>
+              <span>
+                Faculty &amp; Reviewer Feedback ({activeSprint.title}) — {activeSprint.reviews.length}
+              </span>
+              <button
+                type="button"
+                onClick={() => setFeedbackWinOpen((v) => !v)}
+                className="win-chrome-btn"
+                aria-label={feedbackWinOpen ? "Collapse feedback window" : "Expand feedback window"}
+              >
+                {feedbackWinOpen ? "_" : "+"}
+              </button>
+            </div>
+            {feedbackWinOpen && (
+              <div className="p-4 space-y-3 flex-1 flex flex-col">
+                {activeSprint.reviews.length > 0 && (
+                  <div
+                    className="flex items-center justify-end gap-1.5 text-xs"
+                    style={{ color: "var(--muted)" }}
+                  >
+                    <span>Per page:</span>
+                    <DesktopSelect
+                      ariaLabel="Feedback items per page"
+                      value={String(feedbackPageSize)}
+                      options={[
+                        { value: "5", label: "5" },
+                        { value: "10", label: "10" },
+                        { value: "20", label: "20" },
+                      ]}
+                      onChange={(val) => {
+                        setFeedbackPageSize(Number(val));
+                        setFeedbackPage(1);
+                      }}
+                      className="w-20"
+                      buttonClassName="text-xs font-mono-tabular min-h-[32px]"
+                      menuAlign="right"
+                    />
+                  </div>
+                )}
+
+                {activeSprint.reviews.length === 0 ? (
+                  <p
+                    className="text-sm win-well p-4 text-center"
+                    style={{ color: "var(--muted)" }}
+                  >
+                    No feedback posted for {activeSprint.title} yet.
+                  </p>
+                ) : (
+                  (() => {
+                    const totalReviews = activeSprint.reviews.length;
+                    const totalPages = Math.max(1, Math.ceil(totalReviews / feedbackPageSize));
+                    const safePage = Math.min(feedbackPage, totalPages);
+                    const startIdx = (safePage - 1) * feedbackPageSize;
+                    const endIdx = Math.min(startIdx + feedbackPageSize, totalReviews);
+                    const visibleReviews = activeSprint.reviews.slice(startIdx, endIdx);
+
+                    return (
+                      <>
+                        <ul
+                          className="win-well divide-y text-sm max-h-[420px] overflow-y-auto"
+                          style={{ borderColor: "var(--border)" }}
+                        >
+                          {visibleReviews.map((rev) => {
+                            const audienceLabel = !rev.targetMemberId
+                              ? "For all members"
+                              : rev.targetMemberId === currentUser.memberId
+                              ? `Private to you${rev.submissionFileName ? ` (${rev.submissionFileName})` : ""}`
+                              : `Private to ${rev.targetDisplayName || rev.targetMemberCode}${
+                                  rev.submissionFileName ? ` (${rev.submissionFileName})` : ""
+                                }`;
+
+                            return (
+                              <li key={rev.id} className="p-3 space-y-1.5">
+                                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                                  <div className="flex items-center flex-wrap gap-2">
+                                    <span className="font-bold text-[var(--text)]">
+                                      {rev.displayName} ({rev.role === "faculty" ? "Faculty" : "Manager"})
+                                    </span>
+                                    <span
+                                      className="text-[11px] font-bold px-1.5 py-0.5 border"
+                                      style={
+                                        rev.targetMemberId
+                                          ? {
+                                              color: "var(--ok)",
+                                              background: "var(--ok-bg)",
+                                              borderColor: "var(--ok-border)",
+                                            }
+                                          : {
+                                              color: "var(--accent)",
+                                              background: "var(--accent-soft)",
+                                              borderColor: "var(--accent-border)",
+                                            }
+                                      }
+                                    >
+                                      {audienceLabel}
+                                    </span>
+                                  </div>
+                                  <span className="font-mono-tabular" style={{ color: "var(--muted)" }}>
+                                    {rev.createdAtFormatted}
+                                  </span>
+                                </div>
+                                <p className="text-sm text-[var(--text)] leading-relaxed whitespace-pre-wrap break-words">
+                                  {rev.comment}
+                                </p>
+                              </li>
+                            );
+                          })}
+                        </ul>
+
+                        <div
+                          className="mt-auto pt-2 flex flex-wrap items-center justify-between gap-2 text-xs"
+                          style={{ color: "var(--muted)" }}
+                        >
+                          <span className="font-mono-tabular">
+                            Showing {startIdx + 1}-{endIdx} of {totalReviews}
                           </span>
-                          {rev.targetMemberId ? (
-                            <span
-                              className="text-[11px] font-bold px-1.5 py-0.5 border"
-                              style={{
-                                color: "var(--ok)",
-                                background: "var(--ok-bg)",
-                                borderColor: "var(--ok-border)",
-                              }}
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              disabled={safePage <= 1}
+                              onClick={() => setFeedbackPage(safePage - 1)}
+                              className="btn-secondary text-xs py-1 px-2.5 min-h-0"
                             >
-                              Private to you{rev.submissionFileName ? ` (${rev.submissionFileName})` : ""}
+                              Prev
+                            </button>
+                            <span className="font-mono-tabular px-1.5 font-bold text-[var(--text)]">
+                              {safePage} / {totalPages}
                             </span>
-                          ) : (
-                            <span
-                              className="text-[11px] font-bold px-1.5 py-0.5 border"
-                              style={{
-                                color: "var(--accent)",
-                                background: "var(--accent-soft)",
-                                borderColor: "var(--accent-border)",
-                              }}
+                            <button
+                              type="button"
+                              disabled={safePage >= totalPages}
+                              onClick={() => setFeedbackPage(safePage + 1)}
+                              className="btn-secondary text-xs py-1 px-2.5 min-h-0"
                             >
-                              For all members
-                            </span>
-                          )}
+                              Next
+                            </button>
+                          </div>
                         </div>
-                        <span className="font-mono-tabular" style={{ color: "var(--muted)" }}>
-                          {rev.createdAtFormatted}
-                        </span>
-                      </div>
-                      <p className="text-sm text-[var(--text)] leading-relaxed">{rev.comment}</p>
-                    </li>
-                  ))}
-                </ul>
+                      </>
+                    );
+                  })()
+                )}
               </div>
-            </section>
-          )}
+            )}
+          </section>
         </>
       )}
 
