@@ -124,19 +124,19 @@ export default function RetroTaskbar({
               }}
             >
               <div
-                className="w-7 shrink-0 flex items-end justify-center pb-2"
+                className="w-7 shrink-0 flex items-end justify-center py-2"
                 style={{ background: "var(--accent)", color: "var(--on-accent)" }}
                 aria-hidden="true"
               >
                 <span
-                  className="font-display-90 text-sm font-bold whitespace-nowrap"
+                  className="font-display-90 text-xs font-bold leading-none whitespace-nowrap"
                   style={{ writingMode: "vertical-rl", transform: "rotate(180deg)" }}
                 >
-                  OG_Submission
+                  OG_90
                 </span>
               </div>
 
-              <div className="flex-1 py-1 text-xs">
+              <div className="flex-1 py-1 text-xs flex flex-col">
                 <Link
                   href="/"
                   role="menuitem"
