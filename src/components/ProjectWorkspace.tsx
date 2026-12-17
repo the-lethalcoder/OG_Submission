@@ -1499,9 +1499,13 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
           </section>
 
           {/* Upload / Faculty Review + Serial Ordering Windows */}
-          <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          <section
+            className={`grid grid-cols-1 lg:grid-cols-12 gap-6 ${
+              submitWinOpen && serialWinOpen ? "lg:items-stretch" : "lg:items-start"
+            }`}
+          >
             {isFaculty ? (
-              <div className="lg:col-span-6 win-window">
+              <div className="lg:col-span-6 win-window flex flex-col">
                 <div className={`win-titlebar ${!submitWinOpen ? "win-titlebar-inactive" : ""}`}>
                   <span>Faculty Review ({activeSprint.title})</span>
                   <button
@@ -1514,7 +1518,7 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
                   </button>
                 </div>
                 {submitWinOpen && (
-                  <div className="p-4 sm:p-5 space-y-4">
+                  <div className="p-4 sm:p-5 space-y-4 flex-1 flex flex-col">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <p className="text-sm" style={{ color: "var(--muted)" }}>
                         Post sprint-wide feedback for everyone here, or review individual videos privately in the player.
@@ -1588,11 +1592,11 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
                     </form>
 
                     {activeSprint.reviews.length > 0 && (
-                      <div className="pt-3 border-t space-y-2.5" style={{ borderColor: "var(--border)" }}>
+                      <div className="pt-3 border-t space-y-2.5 flex-1 flex flex-col" style={{ borderColor: "var(--border)" }}>
                         <h3 className="text-xs font-bold text-[var(--text)]">
                           Sent feedback ({activeSprint.reviews.length})
                         </h3>
-                        <ul className="win-well divide-y text-xs" style={{ borderColor: "var(--border)" }}>
+                        <ul className="win-well divide-y text-xs flex-1 max-h-[420px] overflow-y-auto" style={{ borderColor: "var(--border)" }}>
                           {activeSprint.reviews.map((rev) => (
                             <li key={rev.id} className="p-2.5 space-y-1">
                               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1636,9 +1640,19 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
                     )}
                   </div>
                 )}
+                {submitWinOpen && (
+                  <div className="win-statusbar mt-auto">
+                    <span className="win-statusbar-cell flex-1">
+                      {isSprintLocked ? "Sprint locked" : "Faculty review mode"}
+                    </span>
+                    <span className="win-statusbar-cell font-mono">
+                      {orderedSubs.length} submitted
+                    </span>
+                  </div>
+                )}
               </div>
             ) : (
-            <form onSubmit={handleUpload} className="lg:col-span-6 win-window">
+            <form onSubmit={handleUpload} className="lg:col-span-6 win-window flex flex-col">
               <div className={`win-titlebar ${!submitWinOpen ? "win-titlebar-inactive" : ""}`}>
                 <span>Submit Video ({activeSprint.title})</span>
                 <button
@@ -1651,7 +1665,7 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
                 </button>
               </div>
               {submitWinOpen && (
-                <div className="p-4 sm:p-5 space-y-4">
+                <div className="p-4 sm:p-5 space-y-4 flex-1 flex flex-col">
                   <p className="text-sm" style={{ color: "var(--muted)" }}>
                     Your submission timestamp is locked on the server and displayed in {tzLabel}.
                   </p>
@@ -1933,11 +1947,21 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
                   )}
                 </div>
               )}
+              {submitWinOpen && (
+                <div className="win-statusbar mt-auto">
+                  <span className="win-statusbar-cell flex-1">
+                    {isSprintLocked ? "Sprint locked" : "Submission ready"}
+                  </span>
+                  <span className="win-statusbar-cell font-mono">
+                    {orderedSubs.length}/{presentingMemberCount} members
+                  </span>
+                </div>
+              )}
             </form>
             )}
 
             {/* Presentation Serial Manager Window */}
-            <div className="lg:col-span-6 win-window">
+            <div className="lg:col-span-6 win-window flex flex-col">
               <div className={`win-titlebar ${!serialWinOpen ? "win-titlebar-inactive" : ""}`}>
                 <span>Presentation Serial Order</span>
                 <button
@@ -1950,7 +1974,7 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
                 </button>
               </div>
               {serialWinOpen && (
-                <div className="p-4 sm:p-5 space-y-4">
+                <div className="p-4 sm:p-5 space-y-4 flex-1 flex flex-col">
                   <div className="flex items-center justify-between gap-2">
                     <p className="text-sm" style={{ color: "var(--muted)" }}>
                       {isManager
@@ -1970,11 +1994,11 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
                   </div>
 
                   {orderedSubs.length === 0 ? (
-                    <div className="p-6 win-well text-sm text-center" style={{ color: "var(--muted)" }}>
+                    <div className="p-6 win-well text-sm text-center flex-1 flex items-center justify-center" style={{ color: "var(--muted)" }}>
                       No videos uploaded for {activeSprint.title} yet.
                     </div>
                   ) : (
-                    <ol className="win-well divide-y" style={{ borderColor: "var(--border)" }}>
+                    <ol className="win-well divide-y flex-1 max-h-[420px] overflow-y-auto" style={{ borderColor: "var(--border)" }}>
                       {orderedSubs.map((sub, idx) => (
                         <li
                           key={sub.id}
@@ -2048,6 +2072,14 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
                       ))}
                     </ol>
                   )}
+                </div>
+              )}
+              {serialWinOpen && (
+                <div className="win-statusbar mt-auto">
+                  <span className="win-statusbar-cell flex-1">Presentation queue</span>
+                  <span className="win-statusbar-cell font-mono">
+                    {orderedSubs.length} in queue
+                  </span>
                 </div>
               )}
             </div>
@@ -2153,9 +2185,9 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
                   </div>
 
                   {/* Desktop spreadsheet table */}
-                  <div className="hidden md:block overflow-x-auto">
+                  <div className="hidden md:block overflow-x-auto max-h-[460px] overflow-y-auto">
                     <table className="w-full text-left border-collapse text-sm">
-                      <thead>
+                      <thead className="sticky top-0 z-10" style={{ background: "var(--surface)" }}>
                         <tr
                           className="text-xs font-bold"
                           style={{
@@ -2247,7 +2279,7 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
                 <span>Faculty &amp; Reviewer Feedback ({activeSprint.title})</span>
               </div>
               <div className="p-4">
-                <ul className="win-well divide-y text-sm" style={{ borderColor: "var(--border)" }}>
+                <ul className="win-well divide-y text-sm flex-1 max-h-[420px] overflow-y-auto" style={{ borderColor: "var(--border)" }}>
                   {activeSprint.reviews.map((rev) => (
                     <li key={rev.id} className="p-3 space-y-1">
                       <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
@@ -2294,8 +2326,12 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
       )}
 
       {/* Team Members & Audit Activity Windows */}
-      <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        <div className="lg:col-span-6 win-window">
+      <section
+        className={`grid grid-cols-1 lg:grid-cols-12 gap-6 ${
+          teamWinOpen && logWinOpen ? "lg:items-stretch" : "lg:items-start"
+        }`}
+      >
+        <div className="lg:col-span-6 win-window flex flex-col">
           <div className={`win-titlebar ${!teamWinOpen ? "win-titlebar-inactive" : ""}`}>
             <span>Team &amp; Faculty ({workspace.members.length})</span>
             <button
@@ -2308,7 +2344,7 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
             </button>
           </div>
           {teamWinOpen && (
-            <div className="p-4 space-y-3">
+            <div className="p-4 space-y-3 flex-1 flex flex-col">
               {isManager && (
                 <div className="flex justify-end">
                   <button
@@ -2387,7 +2423,7 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
                 </form>
               )}
 
-              <ul className="win-well divide-y text-sm" style={{ borderColor: "var(--border)" }}>
+              <ul className="win-well divide-y text-sm flex-1 max-h-[420px] overflow-y-auto" style={{ borderColor: "var(--border)" }}>
                 {workspace.members.map((m) => {
                   const canChangePassword = isManager || m.id === currentUser.memberId;
                   const isEditingPass = editingPassMemberId === m.id;
@@ -2509,9 +2545,17 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
               </ul>
             </div>
           )}
+          {teamWinOpen && (
+            <div className="win-statusbar mt-auto">
+              <span className="win-statusbar-cell flex-1">Roster directory</span>
+              <span className="win-statusbar-cell font-mono">
+                {workspace.members.length} total members
+              </span>
+            </div>
+          )}
         </div>
 
-        <div className="lg:col-span-6 win-window">
+        <div className="lg:col-span-6 win-window flex flex-col">
           <div className={`win-titlebar ${!logWinOpen ? "win-titlebar-inactive" : ""}`}>
             <span>Submission Audit Log ({tzLabel}) — {workspace.logs.length}</span>
             <button
@@ -2524,7 +2568,7 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
             </button>
           </div>
           {logWinOpen && (
-            <div className="p-4 space-y-3">
+            <div className="p-4 space-y-3 flex-1 flex flex-col">
               {workspace.logs.length > 0 && (
                 <div className="flex items-center justify-end gap-1.5 text-xs" style={{ color: "var(--muted)" }}>
                   <span>Per page:</span>
@@ -2548,7 +2592,7 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
               )}
 
               {workspace.logs.length === 0 ? (
-                <p className="text-sm win-well p-4" style={{ color: "var(--muted)" }}>
+                <p className="text-sm win-well p-4 flex-1 flex items-center justify-center" style={{ color: "var(--muted)" }}>
                   No uploads recorded yet.
                 </p>
               ) : (
@@ -2562,7 +2606,7 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
 
                   return (
                     <>
-                      <ul className="win-well divide-y text-xs" style={{ borderColor: "var(--border)" }}>
+                      <ul className="win-well divide-y text-xs flex-1 max-h-[380px] overflow-y-auto" style={{ borderColor: "var(--border)" }}>
                         {visibleLogs.map((log) => {
                           const isDeleteAction = log.action.toLowerCase().includes("delet");
                           const isReplaceAction = log.action.toLowerCase().includes("replac");
@@ -2601,7 +2645,7 @@ export default function ProjectWorkspace({ initialWorkspace, currentUser }: Work
                       </ul>
 
                       <div
-                        className="pt-2 flex flex-wrap items-center justify-between gap-2 text-xs"
+                        className="mt-auto pt-2 flex flex-wrap items-center justify-between gap-2 text-xs"
                         style={{ color: "var(--muted)" }}
                       >
                         <span className="font-mono-tabular">

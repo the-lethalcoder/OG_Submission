@@ -123,6 +123,22 @@ export default function UnifiedSprintPlayer({
 
   const activeClip = clips[currentIndex] ?? null;
 
+  const myPrivateVideoReviews = useMemo(() => {
+    if (viewerRole === "faculty" || !viewerMemberId) return [];
+    return reviewList.filter(
+      (rev) => Boolean(rev.targetMemberId) && rev.targetMemberId === viewerMemberId
+    );
+  }, [reviewList, viewerRole, viewerMemberId]);
+
+  const hasFeedbackWindow = Boolean(
+    (viewerRole === "faculty" && activeClip) || myPrivateVideoReviews.length > 0
+  );
+
+  const submittedLedgerCount = useMemo(
+    () => transparencyLedger.filter((r) => Boolean(r.submissionId)).length,
+    [transparencyLedger]
+  );
+
   useEffect(() => {
     setFeedbackErr("");
     setFeedbackOk("");
@@ -525,7 +541,11 @@ export default function UnifiedSprintPlayer({
         </div>
       ) : (
         <>
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          <div
+            className={`grid grid-cols-1 lg:grid-cols-12 gap-6 ${
+              queueOpen ? "lg:items-stretch" : "lg:items-start"
+            }`}
+          >
             {/* Left Desktop Media Player Window */}
             <div className="lg:col-span-8">
               <div
@@ -533,7 +553,7 @@ export default function UnifiedSprintPlayer({
                 className={
                   isFullscreen
                     ? "flex flex-col w-screen h-screen bg-[#000000] overflow-hidden"
-                    : "win-window"
+                    : "win-window h-full flex flex-col"
                 }
               >
                 {!isFullscreen && (
@@ -808,8 +828,8 @@ export default function UnifiedSprintPlayer({
             </div>
 
             {/* Right Column: Collapsible Playlist Window */}
-            <aside className="lg:col-span-4">
-              <div className="win-window">
+            <aside className={`lg:col-span-4 ${queueOpen ? "flex flex-col" : ""}`}>
+              <div className={`win-window ${queueOpen ? "flex-1 flex flex-col" : ""}`}>
                 <div className={`win-titlebar ${!queueOpen ? "win-titlebar-inactive" : ""}`}>
                   <span>Presentation Queue ({clips.length})</span>
                   <button
@@ -822,8 +842,12 @@ export default function UnifiedSprintPlayer({
                   </button>
                 </div>
                 {queueOpen && (
-                  <div className="p-2.5">
-                    <div className="win-well divide-y max-h-[420px] overflow-y-auto" style={{ borderColor: "var(--border)" }}>
+                  <>
+                    <div className="p-2.5 flex-1 flex flex-col">
+                      <div
+                        className="win-well flex-1 divide-y max-h-[460px] overflow-y-auto"
+                        style={{ borderColor: "var(--border)" }}
+                      >
                       {clips.map((clip, idx) => {
                         const active = idx === currentIndex;
                         const hasClipFeedback = reviewList.some(
@@ -914,22 +938,39 @@ export default function UnifiedSprintPlayer({
                           </button>
                         );
                       })}
+                      </div>
                     </div>
-                  </div>
+                    <div className="win-statusbar flex items-center justify-between font-mono-tabular">
+                      <span>{clips.length} clips</span>
+                      <span>Total {formatDuration(segmentStats.totalDuration)}</span>
+                    </div>
+                  </>
                 )}
               </div>
             </aside>
           </div>
 
-          {/* 2-Column Dossier Windows Below Player */}
-          <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-            <div className="lg:col-span-7 space-y-6">
+          {/* Balanced Dossier Windows Below Player */}
+          <section
+            className={`grid grid-cols-1 lg:grid-cols-12 gap-6 ${
+              ledgerOpen ? "lg:items-stretch" : "lg:items-start"
+            }`}
+          >
+            <div
+              className={`${
+                hasFeedbackWindow ? "lg:col-span-7" : "lg:col-span-6"
+              } flex flex-col gap-5`}
+            >
               {activeClip && (
-                <div className="win-window">
+                <div
+                  className={`win-window ${
+                    !hasFeedbackWindow ? "flex-1 flex flex-col" : ""
+                  }`}
+                >
                   <div className="win-titlebar">
                     <span>Presenter Details - Part {currentIndex + 1}</span>
                   </div>
-                  <div className="p-4 sm:p-5 space-y-3">
+                  <div className="p-4 sm:p-5 space-y-3 flex-1">
                     <div className="flex items-center justify-between flex-wrap gap-3">
                       <div className="flex items-center gap-3 min-w-0">
                         <span className="avatar-chip text-xs">
@@ -964,6 +1005,12 @@ export default function UnifiedSprintPlayer({
                       </p>
                     )}
                   </div>
+                  {!hasFeedbackWindow && (
+                    <div className="win-statusbar flex items-center justify-between font-mono-tabular">
+                      <span>Part {currentIndex + 1} of {clips.length}</span>
+                      <span>{activeClip.sourceType.toUpperCase()} stream</span>
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -1088,84 +1135,80 @@ export default function UnifiedSprintPlayer({
                 </div>
               )}
 
-              {(() => {
-                if (viewerRole === "faculty" || !viewerMemberId) return null;
-                const myPrivateVideoReviews = reviewList.filter(
-                  (rev) => rev.targetMemberId && rev.targetMemberId === viewerMemberId
-                );
-                if (myPrivateVideoReviews.length === 0) return null;
-
-                return (
-                  <div className="win-window">
-                    <div className="win-titlebar">
-                      <span>Your Private Video Feedback ({myPrivateVideoReviews.length})</span>
-                    </div>
-                    <div className="p-3.5">
-                      <div className="win-well divide-y text-sm" style={{ borderColor: "var(--border)" }}>
-                        {myPrivateVideoReviews.map((rev) => {
-                          const targetIdx = rev.submissionId
-                            ? clips.findIndex((c) => c.id === rev.submissionId)
-                            : rev.targetMemberId
-                            ? clips.findIndex((c) => c.memberId === rev.targetMemberId)
-                            : -1;
-                          return (
-                            <div key={rev.id} className="p-3.5 space-y-1.5">
-                              <div className="flex items-center justify-between flex-wrap gap-2">
-                                <div className="flex items-center flex-wrap gap-2">
-                                  <span className="avatar-chip text-[11px]">
-                                    {getClipInitials(rev.displayName)}
-                                  </span>
-                                  <span className="font-bold text-[var(--text)]">{rev.displayName}</span>
-                                  <span
-                                    className="text-[11px] font-bold px-2 py-0.5 border"
-                                    style={{
-                                      background: "var(--faculty-bg)",
-                                      borderColor: "var(--faculty-border)",
-                                      color: "var(--faculty)",
-                                    }}
-                                  >
-                                    {rev.role === "faculty" ? "Faculty" : "Manager"}
-                                  </span>
-                                  <span
-                                    className="text-[11px] font-bold px-2 py-0.5 border"
-                                    style={{
-                                      background: "var(--ok-bg)",
-                                      borderColor: "var(--ok-border)",
-                                      color: "var(--ok)",
-                                    }}
-                                  >
-                                    Private to you
-                                  </span>
-                                </div>
-                                <div className="flex items-center gap-2">
-                                  {targetIdx >= 0 && targetIdx !== currentIndex && (
-                                    <button
-                                      type="button"
-                                      onClick={() => selectClip(targetIdx, false, 0)}
-                                      className="btn-secondary text-[11px] py-0.5 px-2 min-h-0"
-                                    >
-                                      Jump to clip #{targetIdx + 1}
-                                    </button>
-                                  )}
-                                  <span className="text-xs font-mono-tabular text-[var(--muted)]">
-                                    {rev.createdAtFormatted}
-                                  </span>
-                                </div>
+              {myPrivateVideoReviews.length > 0 && (
+                <div className="win-window">
+                  <div className="win-titlebar">
+                    <span>Your Private Video Feedback ({myPrivateVideoReviews.length})</span>
+                  </div>
+                  <div className="p-3.5">
+                    <div className="win-well divide-y text-sm" style={{ borderColor: "var(--border)" }}>
+                      {myPrivateVideoReviews.map((rev) => {
+                        const targetIdx = rev.submissionId
+                          ? clips.findIndex((c) => c.id === rev.submissionId)
+                          : rev.targetMemberId
+                          ? clips.findIndex((c) => c.memberId === rev.targetMemberId)
+                          : -1;
+                        return (
+                          <div key={rev.id} className="p-3.5 space-y-1.5">
+                            <div className="flex items-center justify-between flex-wrap gap-2">
+                              <div className="flex items-center flex-wrap gap-2">
+                                <span className="avatar-chip text-[11px]">
+                                  {getClipInitials(rev.displayName)}
+                                </span>
+                                <span className="font-bold text-[var(--text)]">{rev.displayName}</span>
+                                <span
+                                  className="text-[11px] font-bold px-2 py-0.5 border"
+                                  style={{
+                                    background: "var(--faculty-bg)",
+                                    borderColor: "var(--faculty-border)",
+                                    color: "var(--faculty)",
+                                  }}
+                                >
+                                  {rev.role === "faculty" ? "Faculty" : "Manager"}
+                                </span>
+                                <span
+                                  className="text-[11px] font-bold px-2 py-0.5 border"
+                                  style={{
+                                    background: "var(--ok-bg)",
+                                    borderColor: "var(--ok-border)",
+                                    color: "var(--ok)",
+                                  }}
+                                >
+                                  Private to you
+                                </span>
                               </div>
-                              <p className="text-sm leading-relaxed text-[var(--text)] pl-9">{rev.comment}</p>
+                              <div className="flex items-center gap-2">
+                                {targetIdx >= 0 && targetIdx !== currentIndex && (
+                                  <button
+                                    type="button"
+                                    onClick={() => selectClip(targetIdx, false, 0)}
+                                    className="btn-secondary text-[11px] py-0.5 px-2 min-h-0"
+                                  >
+                                    Jump to clip #{targetIdx + 1}
+                                  </button>
+                                )}
+                                <span className="text-xs font-mono-tabular text-[var(--muted)]">
+                                  {rev.createdAtFormatted}
+                                </span>
+                              </div>
                             </div>
-                          );
-                        })}
-                      </div>
+                            <p className="text-sm leading-relaxed text-[var(--text)] pl-9">{rev.comment}</p>
+                          </div>
+                        );
+                      })}
                     </div>
                   </div>
-                );
-              })()}
+                </div>
+              )}
             </div>
 
             {/* Right Dossier: Collapsible Transparency Ledger Window */}
-            <div className="lg:col-span-5">
-              <div className="win-window">
+            <div
+              className={`${
+                hasFeedbackWindow ? "lg:col-span-5" : "lg:col-span-6"
+              } ${ledgerOpen ? "flex flex-col" : ""}`}
+            >
+              <div className={`win-window ${ledgerOpen ? "flex-1 flex flex-col" : ""}`}>
                 <div className={`win-titlebar ${!ledgerOpen ? "win-titlebar-inactive" : ""}`}>
                   <span>{timezoneOffset} Submission Transparency ({transparencyLedger.length})</span>
                   <button
@@ -1178,58 +1221,67 @@ export default function UnifiedSprintPlayer({
                   </button>
                 </div>
                 {ledgerOpen && (
-                  <div className="p-3.5">
-                    <div className="win-well divide-y text-xs" style={{ borderColor: "var(--border)" }}>
-                      {transparencyLedger.map((row) => (
-                        <div
-                          key={row.memberId}
-                          className="p-3 flex items-center justify-between gap-3"
-                        >
-                          <div className="flex items-center gap-2.5 min-w-0">
-                            <span className="avatar-chip text-[11px]">
-                              {getClipInitials(row.displayName)}
-                            </span>
-                            <div className="min-w-0">
-                              <div className="font-bold text-[var(--text)] truncate">
-                                {row.displayName}{" "}
-                                <span className="font-mono-tabular font-normal text-[var(--muted)]">
-                                  ({row.memberCode})
-                                </span>
-                              </div>
-                              <div className="font-mono-tabular mt-0.5 text-[var(--muted)]">
-                                {row.submittedAtGmt6}
+                  <>
+                    <div className="p-3.5 flex-1 flex flex-col">
+                      <div
+                        className="win-well flex-1 divide-y text-xs max-h-[460px] overflow-y-auto"
+                        style={{ borderColor: "var(--border)" }}
+                      >
+                        {transparencyLedger.map((row) => (
+                          <div
+                            key={row.memberId}
+                            className="p-3 flex items-center justify-between gap-3"
+                          >
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <span className="avatar-chip text-[11px]">
+                                {getClipInitials(row.displayName)}
+                              </span>
+                              <div className="min-w-0">
+                                <div className="font-bold text-[var(--text)] truncate">
+                                  {row.displayName}{" "}
+                                  <span className="font-mono-tabular font-normal text-[var(--muted)]">
+                                    ({row.memberCode})
+                                  </span>
+                                </div>
+                                <div className="font-mono-tabular mt-0.5 text-[var(--muted)]">
+                                  {row.submittedAtGmt6}
+                                </div>
                               </div>
                             </div>
+                            <span
+                              className="shrink-0 px-2 py-0.5 border font-bold"
+                              style={
+                                row.timingStatus.state === "on_time" ||
+                                row.timingStatus.state === "submitted"
+                                  ? {
+                                      color: "var(--ok)",
+                                      background: "var(--ok-bg)",
+                                      borderColor: "var(--ok-border)",
+                                    }
+                                  : row.timingStatus.state === "late"
+                                  ? {
+                                      color: "var(--warn)",
+                                      background: "var(--warn-bg)",
+                                      borderColor: "var(--warn-border)",
+                                    }
+                                  : {
+                                      color: "var(--muted)",
+                                      background: "var(--surface)",
+                                      borderColor: "var(--border)",
+                                    }
+                              }
+                            >
+                              {row.timingStatus.label}
+                            </span>
                           </div>
-                          <span
-                            className="shrink-0 px-2 py-0.5 border font-bold"
-                            style={
-                              row.timingStatus.state === "on_time" ||
-                              row.timingStatus.state === "submitted"
-                                ? {
-                                    color: "var(--ok)",
-                                    background: "var(--ok-bg)",
-                                    borderColor: "var(--ok-border)",
-                                  }
-                                : row.timingStatus.state === "late"
-                                ? {
-                                    color: "var(--warn)",
-                                    background: "var(--warn-bg)",
-                                    borderColor: "var(--warn-border)",
-                                  }
-                                : {
-                                    color: "var(--muted)",
-                                    background: "var(--surface)",
-                                    borderColor: "var(--border)",
-                                  }
-                            }
-                          >
-                            {row.timingStatus.label}
-                          </span>
-                        </div>
-                      ))}
+                        ))}
+                      </div>
                     </div>
-                  </div>
+                    <div className="win-statusbar flex items-center justify-between font-mono-tabular">
+                      <span>{submittedLedgerCount} / {transparencyLedger.length} submitted</span>
+                      <span>{timezoneOffset}</span>
+                    </div>
+                  </>
                 )}
               </div>
             </div>

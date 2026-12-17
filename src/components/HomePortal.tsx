@@ -146,10 +146,16 @@ export default function HomePortal({
       </section>
 
       {/* Main Desktop Windows Grid */}
-      <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+      <section
+        className={`grid grid-cols-1 lg:grid-cols-12 gap-6 ${
+          tab === "signin" && portalOpen && (watchOpen || guideOpen)
+            ? "lg:items-stretch"
+            : "lg:items-start"
+        }`}
+      >
         {/* Left Main Program Window */}
-        <div className="lg:col-span-8">
-          <div className="win-window">
+        <div className={tab === "create" ? "lg:col-span-12" : "lg:col-span-7 flex flex-col"}>
+          <div className={`win-window ${tab === "signin" ? "flex-1 flex flex-col" : ""}`}>
             <div className={`win-titlebar ${!portalOpen ? "win-titlebar-inactive" : ""}`}>
               <span>
                 {tab === "signin" ? "Project Sign In" : "New Sprint Project Setup"}
@@ -517,10 +523,10 @@ export default function HomePortal({
           </div>
         </div>
 
-        {/* Right Side Desktop Utility Windows */}
-        <aside className="lg:col-span-4 space-y-5">
+        {/* Right Side / Secondary Desktop Utility Windows */}
+        <aside className="contents">
           {projects.length > 0 && (
-            <div className="win-window">
+            <div className="win-window lg:col-span-12 order-last">
               <div className={`win-titlebar ${!dirOpen ? "win-titlebar-inactive" : ""}`}>
                 <span>Projects Directory ({projects.length})</span>
                 <button
@@ -537,7 +543,7 @@ export default function HomePortal({
                   <p className="text-xs" style={{ color: "var(--muted)" }}>
                     Click a project to fill its Project Code for sign-in.
                   </p>
-                  <div className="win-well p-1 space-y-1 max-h-72 overflow-y-auto">
+                  <div className="win-well p-2 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 max-h-72 overflow-y-auto">
                     {projects.map((p) => {
                       const isSelected = selectedProjectCode === p.code && tab === "signin";
                       const initials = (p.name || p.code)
@@ -615,74 +621,90 @@ export default function HomePortal({
             </div>
           )}
 
-          <div className="win-window">
-            <div className={`win-titlebar ${!watchOpen ? "win-titlebar-inactive" : ""}`}>
-              <span>Watch Player Launcher</span>
-              <button
-                type="button"
-                onClick={() => setWatchOpen((v) => !v)}
-                className="win-chrome-btn"
-                aria-label={watchOpen ? "Collapse watch launcher" : "Expand watch launcher"}
-              >
-                {watchOpen ? "_" : "+"}
-              </button>
-            </div>
-            {watchOpen && (
-              <form onSubmit={handleOpenWatch} className="p-3.5 space-y-3">
-                <p className="text-sm" style={{ color: "var(--muted)" }}>
-                  Paste a sprint watch link or 11-character ID to play team videos in order.
-                </p>
-                <input
-                  className="field-input font-mono-tabular"
-                  value={watchInput}
-                  onChange={(e) => setWatchInput(e.target.value)}
-                  placeholder="/watch/xxxxxxxxxxx or ID"
-                />
-                <button type="submit" className="btn-secondary w-full">
-                  Open player
+          <div
+            className={
+              tab === "create"
+                ? `lg:col-span-12 grid grid-cols-1 md:grid-cols-2 gap-6 ${
+                    watchOpen && guideOpen ? "md:items-stretch" : "md:items-start"
+                  }`
+                : "lg:col-span-5 flex flex-col gap-5"
+            }
+          >
+            <div
+              className={`win-window ${
+                tab === "create" || (tab === "signin" && watchOpen && !guideOpen)
+                  ? "flex flex-col"
+                  : ""
+              }`}
+            >
+              <div className={`win-titlebar ${!watchOpen ? "win-titlebar-inactive" : ""}`}>
+                <span>Watch Player Launcher</span>
+                <button
+                  type="button"
+                  onClick={() => setWatchOpen((v) => !v)}
+                  className="win-chrome-btn"
+                  aria-label={watchOpen ? "Collapse watch launcher" : "Expand watch launcher"}
+                >
+                  {watchOpen ? "_" : "+"}
                 </button>
-              </form>
-            )}
-          </div>
-
-          <div className="win-window">
-            <div className={`win-titlebar ${!guideOpen ? "win-titlebar-inactive" : ""}`}>
-              <span>How OG_Submission Works</span>
-              <button
-                type="button"
-                onClick={() => setGuideOpen((v) => !v)}
-                className="win-chrome-btn"
-                aria-label={guideOpen ? "Collapse guide window" : "Expand guide window"}
-              >
-                {guideOpen ? "_" : "+"}
-              </button>
-            </div>
-            {guideOpen && (
-              <div className="p-3.5">
-                <ol className="win-well p-3 space-y-2.5 text-xs sm:text-sm">
-                  {[
-                    "Project manager creates the project with member & faculty IDs and passwords.",
-                    "Each member logs in and uploads their sprint video (timestamped in the project timezone).",
-                    "Manager sets the presentation serial and Public/Private link status.",
-                    "One watch link plays every member's video back to back.",
-                  ].map((stepText, idx) => (
-                    <li key={idx} className="flex items-start gap-2.5">
-                      <span
-                        className="w-5 h-5 text-[11px] font-bold font-mono-tabular flex items-center justify-center shrink-0 mt-0.5 border"
-                        style={{
-                          background: "var(--surface)",
-                          borderColor: "var(--control-border)",
-                          color: "var(--text)",
-                        }}
-                      >
-                        {idx + 1}
-                      </span>
-                      <span className="text-[var(--text)]">{stepText}</span>
-                    </li>
-                  ))}
-                </ol>
               </div>
-            )}
+              {watchOpen && (
+                <form onSubmit={handleOpenWatch} className="p-3.5 space-y-3 flex-1 flex flex-col">
+                  <p className="text-sm" style={{ color: "var(--muted)" }}>
+                    Paste a sprint watch link or 11-character ID to play team videos in order.
+                  </p>
+                  <input
+                    className="field-input font-mono-tabular"
+                    value={watchInput}
+                    onChange={(e) => setWatchInput(e.target.value)}
+                    placeholder="/watch/xxxxxxxxxxx or ID"
+                  />
+                  <button type="submit" className="btn-secondary w-full mt-auto">
+                    Open player
+                  </button>
+                </form>
+              )}
+            </div>
+
+            <div className={`win-window ${guideOpen ? "flex-1 flex flex-col" : ""}`}>
+              <div className={`win-titlebar ${!guideOpen ? "win-titlebar-inactive" : ""}`}>
+                <span>How OG_Submission Works</span>
+                <button
+                  type="button"
+                  onClick={() => setGuideOpen((v) => !v)}
+                  className="win-chrome-btn"
+                  aria-label={guideOpen ? "Collapse guide window" : "Expand guide window"}
+                >
+                  {guideOpen ? "_" : "+"}
+                </button>
+              </div>
+              {guideOpen && (
+                <div className="p-3.5 flex-1 flex flex-col">
+                  <ol className="win-well p-3 space-y-2.5 text-xs sm:text-sm flex-1">
+                    {[
+                      "Project manager creates the project with member & faculty IDs and passwords.",
+                      "Each member logs in and uploads their sprint video (timestamped in the project timezone).",
+                      "Manager sets the presentation serial and Public/Private link status.",
+                      "One watch link plays every member's video back to back.",
+                    ].map((stepText, idx) => (
+                      <li key={idx} className="flex items-start gap-2.5">
+                        <span
+                          className="w-5 h-5 text-[11px] font-bold font-mono-tabular flex items-center justify-center shrink-0 mt-0.5 border"
+                          style={{
+                            background: "var(--surface)",
+                            borderColor: "var(--control-border)",
+                            color: "var(--text)",
+                          }}
+                        >
+                          {idx + 1}
+                        </span>
+                        <span className="text-[var(--text)]">{stepText}</span>
+                      </li>
+                    ))}
+                  </ol>
+                </div>
+              )}
+            </div>
           </div>
         </aside>
       </section>
