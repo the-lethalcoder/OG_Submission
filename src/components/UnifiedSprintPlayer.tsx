@@ -13,6 +13,7 @@ interface YTPlayerInstance {
   seekTo: (seconds: number, allowSeekAhead: boolean) => void;
   getCurrentTime: () => number;
   getDuration: () => number;
+  getVideoLoadedFraction?: () => number;
   mute: () => void;
   unMute: () => void;
   setPlaybackRate: (rate: number) => void;
@@ -92,6 +93,10 @@ export default function UnifiedSprintPlayer({
   const [hoveredSegIdx, setHoveredSegIdx] = useState<number | null>(null);
   const [queueOpen, setQueueOpen] = useState(true);
   const [ledgerOpen, setLedgerOpen] = useState(true);
+  const [driveFallbackIds, setDriveFallbackIds] = useState<Record<string, boolean>>({});
+  const [isBuffering, setIsBuffering] = useState(false);
+  const [bufferedPct, setBufferedPct] = useState(0);
+  const [bufferedSeconds, setBufferedSeconds] = useState(0);
 
   const [reviewList, setReviewList] = useState<SprintReviewItem[]>(reviews);
   const [feedbackInput, setFeedbackInput] = useState("");
@@ -121,7 +126,25 @@ export default function UnifiedSprintPlayer({
     return map;
   });
 
+  const driveApiKey = (process.env.NEXT_PUBLIC_GOOGLE_DRIVE_API_KEY || "").trim();
   const activeClip = clips[currentIndex] ?? null;
+  const isDriveNativeStream = Boolean(
+    activeClip?.sourceType === "drive" && activeClip.externalId && !driveFallbackIds[activeClip.id]
+  );
+  const isDriveIframe = Boolean(
+    activeClip?.sourceType === "drive" && activeClip.externalId && !isDriveNativeStream
+  );
+  const playableVideoSrc = activeClip
+    ? activeClip.sourceType === "drive" && activeClip.externalId
+      ? driveApiKey
+        ? `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(
+            activeClip.externalId
+          )}?alt=media&key=${encodeURIComponent(driveApiKey)}`
+        : `https://drive.usercontent.google.com/download?id=${encodeURIComponent(
+            activeClip.externalId
+          )}&export=download&confirm=t`
+      : activeClip.videoUrl || ""
+    : "";
 
   const myPrivateVideoReviews = useMemo(() => {
     if (viewerRole === "faculty" || !viewerMemberId) return [];
@@ -193,7 +216,7 @@ export default function UnifiedSprintPlayer({
     return seg.start + clipTime;
   }, [segmentStats, currentIndex, clipTime]);
 
-  // Apply playback rate & mute when clip changes for R2 or YouTube
+  // Apply playback rate & mute when clip changes for R2, Drive stream, or YouTube
   useEffect(() => {
     if (videoRef.current) {
       videoRef.current.playbackRate = playbackRate;
@@ -208,7 +231,7 @@ export default function UnifiedSprintPlayer({
         // Ignore until player ready
       }
     }
-  }, [currentIndex, playbackRate, muted]);
+  }, [currentIndex, playbackRate, muted, driveFallbackIds]);
 
   // Mount / tear down YouTube IFrame API player whenever activeClip is YouTube
   useEffect(() => {
@@ -259,6 +282,15 @@ export default function UnifiedSprintPlayer({
               try {
                 const t = ytPlayerRef.current.getCurrentTime();
                 if (Number.isFinite(t)) setClipTime(t);
+                const frac = ytPlayerRef.current.getVideoLoadedFraction?.();
+                if (typeof frac === "number" && Number.isFinite(frac)) {
+                  const pct = Math.min(100, Math.max(0, Math.round(frac * 100)));
+                  setBufferedPct(pct);
+                  const d = ytPlayerRef.current.getDuration();
+                  if (Number.isFinite(d) && d > 0) {
+                    setBufferedSeconds(frac * d);
+                  }
+                }
               } catch {
                 // Ignore
               }
@@ -266,9 +298,18 @@ export default function UnifiedSprintPlayer({
           },
           onStateChange: (e) => {
             if (cancelled) return;
-            if (e.data === 1) setIsPlaying(true);
-            else if (e.data === 2) setIsPlaying(false);
-            else if (e.data === 0) handleClipEnded();
+            if (e.data === 1) {
+              setIsBuffering(false);
+              setIsPlaying(true);
+            } else if (e.data === 2) {
+              setIsBuffering(false);
+              setIsPlaying(false);
+            } else if (e.data === 3) {
+              setIsBuffering(true);
+            } else if (e.data === 0) {
+              setIsBuffering(false);
+              handleClipEnded();
+            }
           },
         },
       });
@@ -304,11 +345,41 @@ export default function UnifiedSprintPlayer({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeClip?.id]);
 
+  function syncBufferedProgress(vid: HTMLVideoElement | null) {
+    if (!vid || !activeClip) return;
+    const total =
+      Number.isFinite(vid.duration) && vid.duration > 0
+        ? vid.duration
+        : durations[activeClip.id] ?? 0;
+    if (!vid.buffered || vid.buffered.length === 0) {
+      setBufferedSeconds(0);
+      setBufferedPct(0);
+      return;
+    }
+    let maxEnd = 0;
+    for (let i = 0; i < vid.buffered.length; i += 1) {
+      const start = vid.buffered.start(i);
+      const end = vid.buffered.end(i);
+      if (vid.currentTime >= start && vid.currentTime <= end + 0.5) {
+        maxEnd = Math.max(maxEnd, end);
+      } else {
+        maxEnd = Math.max(maxEnd, end);
+      }
+    }
+    setBufferedSeconds(maxEnd);
+    if (total > 0) {
+      setBufferedPct(Math.min(100, Math.round((maxEnd / total) * 100)));
+    }
+  }
+
   function selectClip(index: number, autoPlay = true, seekOffset: number | null = null) {
     if (index < 0 || index >= clips.length) return;
     setCurrentIndex(index);
     setClipTime(seekOffset ?? 0);
     setPendingSeekInClip(seekOffset);
+    setBufferedPct(0);
+    setBufferedSeconds(0);
+    setIsBuffering(autoPlay);
     setIsPlaying(autoPlay);
   }
 
@@ -320,6 +391,7 @@ export default function UnifiedSprintPlayer({
         prev[activeClip.id] === vid.duration ? prev : { ...prev, [activeClip.id]: vid.duration }
       );
     }
+    syncBufferedProgress(vid);
     if (pendingSeekInClip !== null) {
       vid.currentTime = pendingSeekInClip;
       setPendingSeekInClip(null);
@@ -339,6 +411,7 @@ export default function UnifiedSprintPlayer({
   }
 
   function togglePlayPause() {
+    if (isDriveIframe) return;
     if (activeClip?.sourceType === "youtube" && ytPlayerRef.current) {
       if (isPlaying) {
         ytPlayerRef.current.pauseVideo();
@@ -371,7 +444,7 @@ export default function UnifiedSprintPlayer({
       if (activeClip?.sourceType === "youtube" && ytPlayerRef.current) {
         ytPlayerRef.current.seekTo(offset, true);
         setClipTime(offset);
-      } else if (videoRef.current) {
+      } else if (!isDriveIframe && videoRef.current) {
         videoRef.current.currentTime = offset;
         setClipTime(offset);
       }
@@ -582,7 +655,7 @@ export default function UnifiedSprintPlayer({
                         ref={ytContainerRef}
                         className="w-full h-full [&>div]:w-full [&>div]:h-full [&_iframe]:w-full [&_iframe]:h-full"
                       />
-                    ) : activeClip?.sourceType === "drive" && activeClip.externalId ? (
+                    ) : isDriveIframe && activeClip?.externalId ? (
                       <iframe
                         key={activeClip.id}
                         src={`https://drive.google.com/file/d/${activeClip.externalId}/preview`}
@@ -591,25 +664,124 @@ export default function UnifiedSprintPlayer({
                         allowFullScreen
                         title={`${activeClip.displayName} sprint video`}
                       />
-                    ) : activeClip?.videoUrl ? (
+                    ) : playableVideoSrc ? (
                       <video
                         key={activeClip.id}
                         ref={videoRef}
-                        src={activeClip.videoUrl}
+                        src={playableVideoSrc}
                         className="w-full h-full object-contain"
                         playsInline
                         onClick={togglePlayPause}
                         onDoubleClick={toggleFullscreen}
+                        onLoadStart={() => {
+                          setBufferedPct(0);
+                          setBufferedSeconds(0);
+                          if (isPlaying) setIsBuffering(true);
+                        }}
+                        onProgress={() => syncBufferedProgress(videoRef.current)}
                         onLoadedMetadata={handleLoadedMetadata}
+                        onLoadedData={() => {
+                          setIsBuffering(false);
+                          syncBufferedProgress(videoRef.current);
+                        }}
+                        onCanPlay={() => {
+                          setIsBuffering(false);
+                          syncBufferedProgress(videoRef.current);
+                        }}
+                        onWaiting={() => {
+                          setIsBuffering(true);
+                          syncBufferedProgress(videoRef.current);
+                        }}
+                        onSeeking={() => {
+                          if (isPlaying) setIsBuffering(true);
+                        }}
+                        onSeeked={() => {
+                          setIsBuffering(false);
+                          syncBufferedProgress(videoRef.current);
+                        }}
                         onTimeUpdate={() => {
-                          if (videoRef.current) setClipTime(videoRef.current.currentTime);
+                          if (videoRef.current) {
+                            setClipTime(videoRef.current.currentTime);
+                            syncBufferedProgress(videoRef.current);
+                          }
                         }}
                         onPlay={() => setIsPlaying(true)}
-                        onPause={() => setIsPlaying(false)}
-                        onEnded={handleClipEnded}
+                        onPlaying={() => {
+                          setIsBuffering(false);
+                          syncBufferedProgress(videoRef.current);
+                        }}
+                        onPause={() => {
+                          setIsBuffering(false);
+                          setIsPlaying(false);
+                        }}
+                        onEnded={() => {
+                          setIsBuffering(false);
+                          handleClipEnded();
+                        }}
+                        onError={() => {
+                          setIsBuffering(false);
+                          if (activeClip.sourceType === "drive") {
+                            setIsPlaying(false);
+                            setDriveFallbackIds((prev) => ({
+                              ...prev,
+                              [activeClip.id]: true,
+                            }));
+                          }
+                        }}
                       />
                     ) : (
                       <div className="text-white text-sm">Video URL unavailable</div>
+                    )}
+
+                    {/* Video Loading / Buffering Portion Overlay */}
+                    {isBuffering && isPlaying && !isDriveIframe && activeClip && (
+                      <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/55 px-4">
+                        <div className="win-window w-64 sm:w-72">
+                          <div className="win-titlebar">
+                            <span className="text-xs">Loading Video Stream</span>
+                            <span className="text-[11px] font-mono-tabular font-normal">
+                              {bufferedPct}%
+                            </span>
+                          </div>
+                          <div className="p-3 space-y-2 text-xs">
+                            <div className="flex items-center justify-between gap-2 font-bold text-[var(--text)]">
+                              <span>Buffering Part {currentIndex + 1}...</span>
+                              <span className="font-mono-tabular text-[var(--accent)]">
+                                {bufferedPct}% loaded
+                              </span>
+                            </div>
+                            <div
+                              className="w-full h-3 border border-[var(--control-border)] overflow-hidden"
+                              style={{
+                                background: "var(--surface-well)",
+                                boxShadow: "var(--shadow-sunken)",
+                              }}
+                            >
+                              <div
+                                className="h-full transition-[width] duration-150"
+                                style={{
+                                  width: `${bufferedPct}%`,
+                                  background: "var(--accent)",
+                                }}
+                              />
+                            </div>
+                            <div
+                              className="flex items-center justify-between font-mono-tabular text-[11px]"
+                              style={{ color: "var(--muted)" }}
+                            >
+                              <span>Buffered portion</span>
+                              <span>
+                                {formatDuration(bufferedSeconds)}
+                                {(durations[activeClip.id] ?? activeClip.durationSeconds)
+                                  ? ` / ${formatDuration(
+                                      durations[activeClip.id] ?? activeClip.durationSeconds
+                                    )}`
+                                  : ""}
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
                     )}
 
                     {/* Presenter Overlay Plate */}
@@ -623,10 +795,10 @@ export default function UnifiedSprintPlayer({
                           ({activeClip.memberCode})
                         </span>
                         {isPlaying && (
-                          <span className="flex items-end gap-0.5 h-3 ml-1 shrink-0" aria-hidden="true">
-                            <span className="w-0.5 bg-white animate-eq-bar" style={{ animationDelay: "0ms" }} />
-                            <span className="w-0.5 bg-white animate-eq-bar" style={{ animationDelay: "180ms" }} />
-                            <span className="w-0.5 bg-white animate-eq-bar" style={{ animationDelay: "360ms" }} />
+                          <span className="flex items-end gap-0.5 h-3 ml-0.5 shrink-0" aria-hidden="true">
+                            <span className="w-0.5 h-full bg-white animate-eq-bar" style={{ animationDelay: "0ms" }} />
+                            <span className="w-0.5 h-full bg-white animate-eq-bar" style={{ animationDelay: "180ms" }} />
+                            <span className="w-0.5 h-full bg-white animate-eq-bar" style={{ animationDelay: "360ms" }} />
                           </span>
                         )}
                       </div>
@@ -681,8 +853,13 @@ export default function UnifiedSprintPlayer({
                       ) : (
                         <span />
                       )}
-                      <span className="font-mono-tabular font-bold shrink-0 ml-2">
-                        [{activeClip?.sourceType.toUpperCase() || "VIDEO"}]
+                      <span className="font-mono-tabular font-bold shrink-0 ml-2 flex items-center gap-2">
+                        {!isDriveIframe && (
+                          <span style={{ color: isFullscreen ? "#93c5fd" : "var(--muted)" }}>
+                            Loaded {bufferedPct}%
+                          </span>
+                        )}
+                        <span>[{activeClip?.sourceType.toUpperCase() || "VIDEO"}]</span>
                       </span>
                     </div>
 
@@ -705,10 +882,14 @@ export default function UnifiedSprintPlayer({
                             ? (seg.duration / segmentStats.totalDuration) * 100
                             : 100 / clips.length;
                         let filledPct = 0;
-                        if (idx < currentIndex) filledPct = 100;
-                        else if (idx === currentIndex) {
+                        let segBufferedPct = 0;
+                        if (idx < currentIndex) {
+                          filledPct = 100;
+                          segBufferedPct = 100;
+                        } else if (idx === currentIndex) {
                           filledPct =
                             seg.duration > 0 ? Math.min(100, (clipTime / seg.duration) * 100) : 0;
+                          segBufferedPct = Math.max(filledPct, bufferedPct);
                         }
 
                         return (
@@ -732,8 +913,17 @@ export default function UnifiedSprintPlayer({
                             }}
                             className="relative h-full overflow-hidden cursor-pointer border-0 p-0"
                           >
+                            {idx === currentIndex && segBufferedPct > 0 && (
+                              <span
+                                className="absolute inset-y-0 left-0 block transition-[width] duration-150"
+                                style={{
+                                  width: `${segBufferedPct}%`,
+                                  background: isFullscreen ? "#3f3f46" : "#93c5fd",
+                                }}
+                              />
+                            )}
                             <span
-                              className="block h-full transition-[width] duration-150"
+                              className="relative z-10 block h-full transition-[width] duration-150"
                               style={{
                                 width: `${filledPct}%`,
                                 background:
@@ -759,6 +949,12 @@ export default function UnifiedSprintPlayer({
                         <button
                           type="button"
                           onClick={togglePlayPause}
+                          disabled={isDriveIframe}
+                          title={
+                            isDriveIframe
+                              ? "Use the Play/Pause controls inside the Google Drive player above"
+                              : undefined
+                          }
                           className="btn-primary text-xs py-1 px-4 min-h-[32px]"
                         >
                           {isPlaying ? "Pause" : "Play"}
@@ -789,9 +985,22 @@ export default function UnifiedSprintPlayer({
                         </span>
                       </div>
 
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        {isDriveIframe && (
+                          <span
+                            className="text-[11px] font-bold px-2 py-1 border"
+                            style={{
+                              color: "var(--amber)",
+                              background: "var(--amber-bg)",
+                              borderColor: "var(--amber-border)",
+                            }}
+                          >
+                            Use built-in Drive controls in video
+                          </span>
+                        )}
                         <button
                           type="button"
+                          disabled={isDriveIframe}
                           onClick={() => setMuted((m) => !m)}
                           className="btn-secondary text-xs py-1 px-2.5 min-h-[32px]"
                         >
@@ -800,6 +1009,7 @@ export default function UnifiedSprintPlayer({
                         <DesktopSelect
                           ariaLabel="Playback speed"
                           value={String(playbackRate)}
+                          disabled={isDriveIframe}
                           options={[
                             { value: "1", label: "1x" },
                             { value: "1.25", label: "1.25x" },
@@ -913,9 +1123,9 @@ export default function UnifiedSprintPlayer({
                                   )}
                                   {active && isPlaying && (
                                     <span className="flex items-end gap-0.5 h-3 shrink-0" aria-hidden="true">
-                                      <span className="w-0.5 bg-white animate-eq-bar" style={{ animationDelay: "0ms" }} />
-                                      <span className="w-0.5 bg-white animate-eq-bar" style={{ animationDelay: "180ms" }} />
-                                      <span className="w-0.5 bg-white animate-eq-bar" style={{ animationDelay: "360ms" }} />
+                                      <span className="w-0.5 h-full bg-white animate-eq-bar" style={{ animationDelay: "0ms" }} />
+                                      <span className="w-0.5 h-full bg-white animate-eq-bar" style={{ animationDelay: "180ms" }} />
+                                      <span className="w-0.5 h-full bg-white animate-eq-bar" style={{ animationDelay: "360ms" }} />
                                     </span>
                                   )}
                                 </div>
