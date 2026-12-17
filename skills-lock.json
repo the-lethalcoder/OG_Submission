@@ -1,5 +1,12 @@
 {
   "skills": {
+    "aesthetic-frontend": {
+      "commit": "564bd0ab7c8822d4229511256c7b0d565ac7e82f",
+      "computedHash": "dd8cd0a8f638f91972c06743668045f2dd398aa545577c40ad5dff5f831368ca",
+      "skillPath": "skills/aesthetic-frontend/SKILL.md",
+      "source": "heisenberg-611/aesthetic-frontend",
+      "sourceType": "github"
+    },
     "gravitas": {
       "commit": "4901e35520ae47499c891d8ce0b8a563cc361fe7",
       "computedHash": "5fc0d50d40b01cabaca7ed4b8473ec5fa765fc980b9ce8582b5d20caf8e8746c",

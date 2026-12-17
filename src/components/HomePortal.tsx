@@ -7,6 +7,7 @@ import type { SessionPayload } from "@/lib/auth";
 import type { ProjectListItem } from "@/lib/project-queries";
 import { DEFAULT_TIMEZONE, TIMEZONE_OPTIONS, getTimeZoneShortOffset } from "@/lib/time";
 import MemberLoginCard from "./MemberLoginCard";
+import DesktopSelect from "./DesktopSelect";
 
 interface DraftMember {
   memberCode: string;
@@ -25,6 +26,12 @@ export default function HomePortal({
   const router = useRouter();
   const [tab, setTab] = useState<"signin" | "create">("signin");
   const [selectedProjectCode, setSelectedProjectCode] = useState("");
+
+  // Collapsible window states (Desktop 90)
+  const [portalOpen, setPortalOpen] = useState(true);
+  const [dirOpen, setDirOpen] = useState(true);
+  const [watchOpen, setWatchOpen] = useState(true);
+  const [guideOpen, setGuideOpen] = useState(true);
 
   // Create Project state
   const [projectName, setProjectName] = useState("");
@@ -114,487 +121,568 @@ export default function HomePortal({
   }
 
   return (
-    <div className="max-w-[1180px] mx-auto px-4 sm:px-6 py-8 sm:py-12 space-y-10">
-      {/* Hero */}
-      <section className="max-w-[74ch] space-y-4">
-          <h1 className="text-3xl sm:text-5xl font-bold tracking-tight text-[var(--ink)] leading-[1.08]">
-            Sprint video submissions with timing transparency
-          </h1>
+    <div className="max-w-[1180px] mx-auto px-4 sm:px-6 py-8 sm:py-10 space-y-8">
+      {/* Desktop Intro */}
+      <section className="max-w-[74ch] space-y-3">
+        <h1 className="font-display-90 text-3xl sm:text-5xl font-bold text-[var(--text)] leading-[1.08]">
+          Sprint video submissions with timing transparency
+        </h1>
 
-          <p className="text-base sm:text-lg leading-relaxed max-w-[60ch]" style={{ color: "var(--muted)" }}>
-            Create a project, give each member and faculty reviewer a login, collect sprint videos via R2,
-            YouTube, or Drive with exact timestamp logs, and share one sequential watch link.
-          </p>
+        <p className="text-base sm:text-[17px] leading-relaxed max-w-[62ch] text-[var(--text)]">
+          Create a project, give each member and faculty reviewer a login, collect sprint videos via R2,
+          YouTube, or Drive with exact timestamp logs, and share one sequential watch link.
+        </p>
 
-          {session && (
-            <div className="pt-1 flex flex-wrap items-center gap-3">
-              <Link
-                href={`/project/${session.projectCode}`}
-                className="btn-primary no-underline px-5 py-2.5"
-              >
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true">
-                  <rect x="3" y="4" width="18" height="16" rx="2" />
-                  <path d="M9 10l5 2-5 2V10z" fill="currentColor" />
-                </svg>
-                Open active project ({session.projectCode})
-              </Link>
-            </div>
-          )}
+        {session && (
+          <div className="pt-1">
+            <Link
+              href={`/project/${session.projectCode}`}
+              className="btn-primary no-underline px-5 py-2"
+            >
+              Open active project ({session.projectCode})
+            </Link>
+          </div>
+        )}
       </section>
 
-      {/* Main Workspace Portal Grid */}
-      <section className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-        <div className="lg:col-span-8 space-y-4">
-          {/* Elevated Segmented Tab Track */}
-          <div
-            className="inline-flex p-1 rounded-xl border shadow-xs"
-            style={{ borderColor: "var(--border)", background: "var(--surface)" }}
-            role="tablist"
-            aria-label="Portal mode"
-          >
-            <button
-              type="button"
-              role="tab"
-              aria-selected={tab === "signin"}
-              onClick={() => setTab("signin")}
-              className="px-4 py-2 rounded-lg text-sm font-semibold cursor-pointer transition-all"
-              style={{
-                background: tab === "signin" ? "var(--accent)" : "transparent",
-                color: tab === "signin" ? "#ffffff" : "var(--muted)",
-                boxShadow: tab === "signin" ? "0 1px 3px rgba(0, 82, 255, 0.25)" : "none",
-                border: "none",
-              }}
-            >
-              Member sign in
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={tab === "create"}
-              onClick={() => setTab("create")}
-              className="px-4 py-2 rounded-lg text-sm font-semibold cursor-pointer transition-all"
-              style={{
-                background: tab === "create" ? "var(--accent)" : "transparent",
-                color: tab === "create" ? "#ffffff" : "var(--muted)",
-                boxShadow: tab === "create" ? "0 1px 3px rgba(0, 82, 255, 0.25)" : "none",
-                border: "none",
-              }}
-            >
-              Create new project
-            </button>
-          </div>
-
-          {tab === "signin" ? (
-            <MemberLoginCard prefillProjectCode={selectedProjectCode} />
-          ) : (
-            <form onSubmit={handleCreateProject} className="studio-panel p-5 sm:p-6 space-y-6">
-              <div>
-                <h2 className="text-lg sm:text-xl font-bold tracking-tight text-[var(--ink)]">
-                  Create a sprint project
-                </h2>
-                <p className="text-sm mt-1" style={{ color: "var(--muted)" }}>
-                  Set up your project manager credentials and every member&apos;s ID and password.
-                </p>
-              </div>
-
-              <div className="callout-banner px-4 py-3.5 flex items-start gap-3">
-                <div
-                  className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0 mt-0.5"
-                  style={{ background: "var(--accent)", color: "#ffffff" }}
-                >
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true">
-                    <path d="M12 9v4" />
-                    <path d="M12 17h.01" />
-                    <circle cx="12" cy="12" r="9" />
-                  </svg>
-                </div>
-                <div>
-                  <p className="text-base sm:text-lg font-bold tracking-tight text-[var(--ink)]">
-                    Save and share your Project Code and Member IDs
-                  </p>
-                  <p className="text-xs sm:text-sm mt-0.5" style={{ color: "var(--accent-ink)" }}>
-                    Every member must remember the Project Code and their own Member ID to log in later.
-                  </p>
-                </div>
-              </div>
-
-              {createError && (
-                <div
-                  role="alert"
-                  className="text-sm font-medium px-3.5 py-2.5 rounded-xl border"
-                  style={{
-                    color: "var(--warn)",
-                    background: "var(--warn-bg)",
-                    borderColor: "var(--warn-border)",
-                  }}
-                >
-                  {createError}
-                </div>
-              )}
-
-              <div className="space-y-4">
-                <h3 className="text-sm font-semibold text-[var(--ink)]">
-                  Project details
-                </h3>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div>
-                    <label className="field-label" htmlFor="proj-name">
-                      Project name
-                    </label>
-                    <input
-                      id="proj-name"
-                      className="field-input"
-                      value={projectName}
-                      onChange={(e) => setProjectName(e.target.value)}
-                      placeholder="e.g. CSE470 Group 4"
-                      required
-                    />
-                  </div>
-                  <div>
-                    <label className="field-label" htmlFor="proj-code">
-                      Project code (optional)
-                    </label>
-                    <input
-                      id="proj-code"
-                      className="field-input font-mono-tabular"
-                      value={projectCode}
-                      onChange={(e) => setProjectCode(e.target.value)}
-                      placeholder="Auto-generated if blank"
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div>
-                    <label className="field-label" htmlFor="proj-desc">
-                      Description (optional)
-                    </label>
-                    <input
-                      id="proj-desc"
-                      className="field-input"
-                      value={description}
-                      onChange={(e) => setDescription(e.target.value)}
-                      placeholder="Course or product summary"
-                    />
-                  </div>
-                  <div>
-                    <label className="field-label" htmlFor="proj-tz">
-                      Project timezone
-                    </label>
-                    <select
-                      id="proj-tz"
-                      className="field-input"
-                      value={timezone}
-                      onChange={(e) => setTimezone(e.target.value)}
-                    >
-                      {TIMEZONE_OPTIONS.map((opt) => (
-                        <option key={opt.value} value={opt.value}>
-                          {opt.label}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
-              </div>
-
-              <div
-                className="pt-5 space-y-3"
-                style={{ borderTop: "1px solid var(--border)" }}
+      {/* Main Desktop Windows Grid */}
+      <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        {/* Left Main Program Window */}
+        <div className="lg:col-span-8">
+          <div className="win-window">
+            <div className={`win-titlebar ${!portalOpen ? "win-titlebar-inactive" : ""}`}>
+              <span>
+                {tab === "signin" ? "Project Sign In" : "New Sprint Project Setup"}
+              </span>
+              <button
+                type="button"
+                onClick={() => setPortalOpen((v) => !v)}
+                className="win-chrome-btn"
+                aria-label={portalOpen ? "Collapse portal window" : "Expand portal window"}
+                title={portalOpen ? "Minimize" : "Restore"}
               >
-                <h3 className="text-sm font-semibold text-[var(--ink)]">
-                  Sprint schedule
-                </h3>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                  <div>
-                    <label className="field-label" htmlFor="sprint-count">
-                      Initial sprints
-                    </label>
-                    <input
-                      id="sprint-count"
-                      type="number"
-                      min={1}
-                      max={12}
-                      className="field-input font-mono-tabular"
-                      value={sprintCount}
-                      onChange={(e) => setSprintCount(Number(e.target.value))}
-                    />
-                  </div>
-                  <div>
-                    <label className="field-label" htmlFor="sprint-one-title">
-                      First sprint title
-                    </label>
-                    <input
-                      id="sprint-one-title"
-                      className="field-input"
-                      value={firstSprintTitle}
-                      onChange={(e) => setFirstSprintTitle(e.target.value)}
-                    />
-                  </div>
-                  <div>
-                    <label className="field-label" htmlFor="sprint-one-deadline">
-                      Sprint 1 deadline ({getTimeZoneShortOffset(timezone)})
-                    </label>
-                    <input
-                      id="sprint-one-deadline"
-                      type="datetime-local"
-                      className="field-input font-mono-tabular"
-                      value={firstSprintDeadlineGmt6}
-                      onChange={(e) => setFirstSprintDeadlineGmt6(e.target.value)}
-                    />
-                  </div>
-                </div>
-              </div>
+                {portalOpen ? "_" : "+"}
+              </button>
+            </div>
 
-              <div className="pt-5 space-y-3" style={{ borderTop: "1px solid var(--border)" }}>
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="text-sm font-semibold text-[var(--ink)]">
-                    Project manager credentials
-                  </h3>
-                  <span className="text-xs" style={{ color: "var(--muted)" }}>
-                    Controls presentation order &amp; link privacy
-                  </span>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <input
-                    className="field-input"
-                    value={mgrName}
-                    onChange={(e) => setMgrName(e.target.value)}
-                    placeholder="Manager name"
-                    required
-                  />
-                  <input
-                    className="field-input font-mono-tabular"
-                    value={mgrCode}
-                    onChange={(e) => setMgrCode(e.target.value)}
-                    placeholder="Manager ID (e.g. 21201001)"
-                    required
-                  />
-                  <input
-                    type="password"
-                    className="field-input"
-                    value={mgrPass}
-                    onChange={(e) => setMgrPass(e.target.value)}
-                    placeholder="Password"
-                    required
-                  />
-                </div>
-              </div>
-
-              <div className="pt-5 space-y-3" style={{ borderTop: "1px solid var(--border)" }}>
-                <div className="flex items-center justify-between">
-                  <h3 className="text-sm font-semibold text-[var(--ink)]">
-                    Project members &amp; faculty
-                  </h3>
+            {portalOpen && (
+              <div className="p-3 sm:p-4 space-y-3">
+                {/* Classic 90s Folder Tabs */}
+                <div
+                  className="flex items-end gap-1 border-b border-[var(--control-border)]"
+                  role="tablist"
+                  aria-label="Portal mode"
+                >
                   <button
                     type="button"
-                    onClick={addMemberRow}
-                    className="btn-secondary text-xs py-1.5 px-3"
+                    role="tab"
+                    aria-selected={tab === "signin"}
+                    onClick={() => setTab("signin")}
+                    className="px-4 py-2 text-sm font-bold cursor-pointer border border-b-0"
+                    style={
+                      tab === "signin"
+                        ? {
+                            background: "var(--surface-well)",
+                            color: "var(--accent)",
+                            borderColor: "var(--control-border)",
+                            boxShadow: "inset 1px 1px #ffffff",
+                            marginBottom: "-1px",
+                            paddingBottom: "9px",
+                          }
+                        : {
+                            background: "var(--surface)",
+                            color: "var(--muted)",
+                            borderColor: "var(--border)",
+                            boxShadow: "inset -1px 0 #555555, inset 1px 1px #ffffff",
+                          }
+                    }
                   >
-                    + Add member
+                    Member sign in
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={tab === "create"}
+                    onClick={() => setTab("create")}
+                    className="px-4 py-2 text-sm font-bold cursor-pointer border border-b-0"
+                    style={
+                      tab === "create"
+                        ? {
+                            background: "var(--surface-well)",
+                            color: "var(--accent)",
+                            borderColor: "var(--control-border)",
+                            boxShadow: "inset 1px 1px #ffffff",
+                            marginBottom: "-1px",
+                            paddingBottom: "9px",
+                          }
+                        : {
+                            background: "var(--surface)",
+                            color: "var(--muted)",
+                            borderColor: "var(--border)",
+                            boxShadow: "inset -1px 0 #555555, inset 1px 1px #ffffff",
+                          }
+                    }
+                  >
+                    Create new project
                   </button>
                 </div>
 
-                <div className="space-y-2.5">
-                  {members.map((m, idx) => (
-                    <div
-                      key={idx}
-                      className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_1fr_auto_auto] gap-2 items-center p-2.5 sm:p-0 rounded-xl sm:rounded-none bg-[var(--surface-elevated)] sm:bg-transparent border sm:border-0 border-[var(--border)]"
-                    >
-                      <input
-                        className="field-input"
-                        value={m.displayName}
-                        onChange={(e) => updateMember(idx, "displayName", e.target.value)}
-                        placeholder={`Member ${idx + 1} name`}
-                      />
-                      <input
-                        className="field-input font-mono-tabular"
-                        value={m.memberCode}
-                        onChange={(e) => updateMember(idx, "memberCode", e.target.value)}
-                        placeholder="Member ID"
-                      />
-                      <input
-                        type="password"
-                        className="field-input"
-                        value={m.password}
-                        onChange={(e) => updateMember(idx, "password", e.target.value)}
-                        placeholder="Password"
-                      />
-                      <select
-                        aria-label={`Member ${idx + 1} role`}
-                        className="field-input w-full sm:w-auto text-xs"
-                        value={m.role}
-                        onChange={(e) => updateMember(idx, "role", e.target.value)}
-                      >
-                        <option value="member">Member</option>
-                        <option value="faculty">Faculty</option>
-                      </select>
-                      <button
-                        type="button"
-                        onClick={() => removeMemberRow(idx)}
-                        className="btn-secondary text-xs px-3 py-2 shrink-0"
-                        title="Remove member row"
-                      >
-                        Remove
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              </div>
+                <div className="pt-1">
+                  {tab === "signin" ? (
+                    <MemberLoginCard prefillProjectCode={selectedProjectCode} embedded />
+                  ) : (
+                    <form onSubmit={handleCreateProject} className="space-y-5">
+                      <div>
+                        <h2 className="text-lg font-bold text-[var(--text)]">
+                          Create a sprint project
+                        </h2>
+                        <p className="text-sm mt-0.5" style={{ color: "var(--muted)" }}>
+                          Set up your project manager credentials and every member&apos;s ID and password.
+                        </p>
+                      </div>
 
-              <div
-                className="pt-5 space-y-3"
-                style={{ borderTop: "1px solid var(--border)" }}
-              >
-                <label
-                  htmlFor="confirm-codes"
-                  className="flex items-start gap-3 p-3.5 rounded-xl bg-[var(--surface-elevated)] border border-[var(--border)] cursor-pointer hover:border-[var(--border-strong)] transition-colors"
-                >
-                  <input
-                    id="confirm-codes"
-                    type="checkbox"
-                    checked={hasConfirmedCodes}
-                    onChange={(e) => setHasConfirmedCodes(e.target.checked)}
-                    className="mt-0.5 shrink-0 accent-[var(--accent)]"
-                  />
-                  <div>
-                    <p className="text-sm font-semibold text-[var(--ink)]">
-                      Save your Project Code &amp; Member IDs
-                    </p>
-                    <p className="text-xs mt-0.5" style={{ color: "var(--muted)" }}>
-                      Every member needs the Project Code, their Member ID, and password to sign in.
-                      There is no self-service password reset; lost codes must be recovered through
-                      the project manager.
-                    </p>
-                  </div>
-                </label>
-              </div>
-
-              <button
-                type="submit"
-                disabled={creating || !hasConfirmedCodes}
-                className="btn-primary w-full sm:w-auto px-6 py-2.5"
-              >
-                {creating ? "Creating project..." : "Create project"}
-              </button>
-            </form>
-          )}
-        </div>
-
-        <aside className="lg:col-span-4 space-y-4">
-          {projects.length > 0 && (
-            <div className="hairline-card p-5 space-y-3">
-              <div className="flex items-center justify-between gap-2">
-                <h2 className="text-base font-bold text-[var(--ink)]">Projects directory</h2>
-                <span className="font-mono-tabular text-xs px-2 py-0.5 rounded-full bg-[var(--surface-subtle)] text-[var(--muted)] border border-[var(--border)]">
-                  {projects.length}
-                </span>
-              </div>
-              <p className="text-xs" style={{ color: "var(--muted)" }}>
-                Click any project to prefill its Project Code for sign-in.
-              </p>
-              <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
-                {projects.map((p) => {
-                  const isSelected = selectedProjectCode === p.code && tab === "signin";
-                  const initials = (p.name || p.code)
-                    .trim()
-                    .split(/\s+/)
-                    .slice(0, 2)
-                    .map((w) => w[0]?.toUpperCase() || "")
-                    .join("");
-                  return (
-                    <button
-                      key={p.code}
-                      type="button"
-                      onClick={() => {
-                        setSelectedProjectCode(p.code);
-                        setTab("signin");
-                      }}
-                      className="w-full text-left p-2.5 rounded-xl border transition-all flex items-center gap-3 cursor-pointer"
-                      style={{
-                        background: isSelected ? "var(--accent-soft)" : "var(--surface-elevated)",
-                        borderColor: isSelected ? "var(--accent-border)" : "var(--border)",
-                      }}
-                    >
-                      <span
-                        className="avatar-chip text-xs"
-                        style={
-                          isSelected
-                            ? { background: "var(--accent)", color: "#ffffff", borderColor: "var(--accent)" }
-                            : undefined
-                        }
+                      <div
+                        className="callout-banner px-3.5 py-3 flex items-start gap-3"
+                        style={{ borderLeft: "4px solid var(--accent)" }}
                       >
-                        {initials || "OG"}
-                      </span>
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-1.5">
-                          <span className="text-sm font-semibold text-[var(--ink)] truncate">
-                            {p.name}
-                          </span>
-                          {p.isArchived && (
-                            <span
-                              className="text-[10px] font-semibold px-1.5 py-0.5 rounded border shrink-0"
-                              style={{
-                                background: "var(--amber-bg)",
-                                borderColor: "var(--amber-border)",
-                                color: "var(--amber)",
-                              }}
-                            >
-                              Archived
-                            </span>
-                          )}
+                        <div
+                          className="w-7 h-7 flex items-center justify-center shrink-0 mt-0.5 font-mono-tabular font-bold text-sm"
+                          style={{ background: "var(--accent)", color: "var(--on-accent)" }}
+                          aria-hidden="true"
+                        >
+                          !
                         </div>
-                        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] font-mono-tabular mt-0.5" style={{ color: "var(--muted)" }}>
-                          <span className="truncate">{p.code}</span>
-                          <span>{p.sprintCount} sprints</span>
-                          <span>{p.submissionCount} clips</span>
+                        <div>
+                          <p className="text-sm sm:text-base font-bold text-[var(--text)]">
+                            Save and share your Project Code and Member IDs
+                          </p>
+                          <p className="text-xs sm:text-sm mt-0.5" style={{ color: "var(--muted)" }}>
+                            Every member must remember the Project Code and their own Member ID to log in later.
+                          </p>
                         </div>
                       </div>
-                    </button>
-                  );
-                })}
+
+                      {createError && (
+                        <div
+                          role="alert"
+                          className="text-sm font-bold px-3.5 py-2.5 border"
+                          style={{
+                            color: "var(--warn)",
+                            background: "var(--warn-bg)",
+                            borderColor: "var(--warn-border)",
+                          }}
+                        >
+                          {createError}
+                        </div>
+                      )}
+
+                      <fieldset className="win-groupbox space-y-3">
+                        <legend className="text-xs font-bold px-1.5 text-[var(--text)]">
+                          Project details
+                        </legend>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                          <div>
+                            <label className="field-label" htmlFor="proj-name">
+                              Project name
+                            </label>
+                            <input
+                              id="proj-name"
+                              className="field-input"
+                              value={projectName}
+                              onChange={(e) => setProjectName(e.target.value)}
+                              placeholder="e.g. CSE470 Group 4"
+                              required
+                            />
+                          </div>
+                          <div>
+                            <label className="field-label" htmlFor="proj-code">
+                              Project code (optional)
+                            </label>
+                            <input
+                              id="proj-code"
+                              className="field-input font-mono-tabular"
+                              value={projectCode}
+                              onChange={(e) => setProjectCode(e.target.value)}
+                              placeholder="Auto-generated if blank"
+                            />
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                          <div>
+                            <label className="field-label" htmlFor="proj-desc">
+                              Description (optional)
+                            </label>
+                            <input
+                              id="proj-desc"
+                              className="field-input"
+                              value={description}
+                              onChange={(e) => setDescription(e.target.value)}
+                              placeholder="Course or product summary"
+                            />
+                          </div>
+                          <div>
+                            <label className="field-label" htmlFor="proj-tz">
+                              Project timezone
+                            </label>
+                            <DesktopSelect
+                              id="proj-tz"
+                              ariaLabel="Project timezone"
+                              className="w-full"
+                              buttonClassName="text-sm"
+                              value={timezone}
+                              options={TIMEZONE_OPTIONS}
+                              onChange={setTimezone}
+                            />
+                          </div>
+                        </div>
+                      </fieldset>
+
+                      <fieldset className="win-groupbox space-y-3">
+                        <legend className="text-xs font-bold px-1.5 text-[var(--text)]">
+                          Sprint schedule
+                        </legend>
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+                          <div>
+                            <label className="field-label" htmlFor="sprint-count">
+                              Initial sprints
+                            </label>
+                            <input
+                              id="sprint-count"
+                              type="number"
+                              min={1}
+                              max={12}
+                              className="field-input font-mono-tabular"
+                              value={sprintCount}
+                              onChange={(e) => setSprintCount(Number(e.target.value))}
+                            />
+                          </div>
+                          <div>
+                            <label className="field-label" htmlFor="sprint-one-title">
+                              First sprint title
+                            </label>
+                            <input
+                              id="sprint-one-title"
+                              className="field-input"
+                              value={firstSprintTitle}
+                              onChange={(e) => setFirstSprintTitle(e.target.value)}
+                            />
+                          </div>
+                          <div>
+                            <label className="field-label" htmlFor="sprint-one-deadline">
+                              Sprint 1 deadline ({getTimeZoneShortOffset(timezone)})
+                            </label>
+                            <input
+                              id="sprint-one-deadline"
+                              type="datetime-local"
+                              className="field-input font-mono-tabular"
+                              value={firstSprintDeadlineGmt6}
+                              onChange={(e) => setFirstSprintDeadlineGmt6(e.target.value)}
+                            />
+                          </div>
+                        </div>
+                      </fieldset>
+
+                      <fieldset className="win-groupbox space-y-3">
+                        <legend className="text-xs font-bold px-1.5 text-[var(--text)]">
+                          Project manager credentials
+                        </legend>
+                        <p className="text-xs" style={{ color: "var(--muted)" }}>
+                          Controls presentation order and link privacy
+                        </p>
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                          <input
+                            className="field-input"
+                            value={mgrName}
+                            onChange={(e) => setMgrName(e.target.value)}
+                            placeholder="Manager name"
+                            required
+                          />
+                          <input
+                            className="field-input font-mono-tabular"
+                            value={mgrCode}
+                            onChange={(e) => setMgrCode(e.target.value)}
+                            placeholder="Manager ID (e.g. 21201001)"
+                            required
+                          />
+                          <input
+                            type="password"
+                            className="field-input"
+                            value={mgrPass}
+                            onChange={(e) => setMgrPass(e.target.value)}
+                            placeholder="Password"
+                            required
+                          />
+                        </div>
+                      </fieldset>
+
+                      <fieldset className="win-groupbox space-y-3">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-bold text-[var(--text)]">
+                            Project members &amp; faculty
+                          </span>
+                          <button
+                            type="button"
+                            onClick={addMemberRow}
+                            className="btn-secondary text-xs py-1 px-3"
+                          >
+                            + Add member
+                          </button>
+                        </div>
+
+                        <div className="space-y-2">
+                          {members.map((m, idx) => (
+                            <div
+                              key={idx}
+                              className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_1fr_auto_auto] gap-2 items-center p-2 sm:p-0 border sm:border-0 border-[var(--border)] bg-[var(--surface-subtle)] sm:bg-transparent"
+                            >
+                              <input
+                                className="field-input"
+                                value={m.displayName}
+                                onChange={(e) => updateMember(idx, "displayName", e.target.value)}
+                                placeholder={`Member ${idx + 1} name`}
+                              />
+                              <input
+                                className="field-input font-mono-tabular"
+                                value={m.memberCode}
+                                onChange={(e) => updateMember(idx, "memberCode", e.target.value)}
+                                placeholder="Member ID"
+                              />
+                              <input
+                                type="password"
+                                className="field-input"
+                                value={m.password}
+                                onChange={(e) => updateMember(idx, "password", e.target.value)}
+                                placeholder="Password"
+                              />
+                              <DesktopSelect
+                                ariaLabel={`Member ${idx + 1} role`}
+                                className="w-full sm:w-28"
+                                buttonClassName="text-xs"
+                                value={m.role}
+                                options={[
+                                  { value: "member", label: "Member" },
+                                  { value: "faculty", label: "Faculty" },
+                                ]}
+                                onChange={(val) => updateMember(idx, "role", val)}
+                              />
+                              <button
+                                type="button"
+                                onClick={() => removeMemberRow(idx)}
+                                className="btn-secondary text-xs px-3 py-2 shrink-0"
+                                title="Remove member row"
+                              >
+                                Remove
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      </fieldset>
+
+                      <label
+                        htmlFor="confirm-codes"
+                        className="flex items-start gap-3 p-3 win-well cursor-pointer"
+                      >
+                        <input
+                          id="confirm-codes"
+                          type="checkbox"
+                          checked={hasConfirmedCodes}
+                          onChange={(e) => setHasConfirmedCodes(e.target.checked)}
+                          className="mt-0.5 shrink-0 accent-[#000080]"
+                        />
+                        <div>
+                          <p className="text-sm font-bold text-[var(--text)]">
+                            Save your Project Code &amp; Member IDs
+                          </p>
+                          <p className="text-xs mt-0.5" style={{ color: "var(--muted)" }}>
+                            Every member needs the Project Code, their Member ID, and password to sign in.
+                            There is no self-service password reset; lost codes must be recovered through
+                            the project manager.
+                          </p>
+                        </div>
+                      </label>
+
+                      <button
+                        type="submit"
+                        disabled={creating || !hasConfirmedCodes}
+                        className="btn-primary w-full sm:w-auto px-6 py-2"
+                      >
+                        {creating ? "Creating project..." : "Create project"}
+                      </button>
+                    </form>
+                  )}
+                </div>
               </div>
+            )}
+          </div>
+        </div>
+
+        {/* Right Side Desktop Utility Windows */}
+        <aside className="lg:col-span-4 space-y-5">
+          {projects.length > 0 && (
+            <div className="win-window">
+              <div className={`win-titlebar ${!dirOpen ? "win-titlebar-inactive" : ""}`}>
+                <span>Projects Directory ({projects.length})</span>
+                <button
+                  type="button"
+                  onClick={() => setDirOpen((v) => !v)}
+                  className="win-chrome-btn"
+                  aria-label={dirOpen ? "Collapse directory window" : "Expand directory window"}
+                >
+                  {dirOpen ? "_" : "+"}
+                </button>
+              </div>
+              {dirOpen && (
+                <div className="p-3.5 space-y-2.5">
+                  <p className="text-xs" style={{ color: "var(--muted)" }}>
+                    Click a project to fill its Project Code for sign-in.
+                  </p>
+                  <div className="win-well p-1 space-y-1 max-h-72 overflow-y-auto">
+                    {projects.map((p) => {
+                      const isSelected = selectedProjectCode === p.code && tab === "signin";
+                      const initials = (p.name || p.code)
+                        .trim()
+                        .split(/\s+/)
+                        .slice(0, 2)
+                        .map((w) => w[0]?.toUpperCase() || "")
+                        .join("");
+                      return (
+                        <button
+                          key={p.code}
+                          type="button"
+                          onClick={() => {
+                            setSelectedProjectCode(p.code);
+                            setTab("signin");
+                            setPortalOpen(true);
+                          }}
+                          className="w-full text-left p-2 flex items-center gap-2.5 cursor-pointer border-0"
+                          style={{
+                            background: isSelected ? "var(--accent)" : "transparent",
+                            color: isSelected ? "var(--on-accent)" : "var(--text)",
+                          }}
+                        >
+                          <span
+                            className="w-7 h-7 flex items-center justify-center text-[11px] font-bold shrink-0 border"
+                            style={
+                              isSelected
+                                ? {
+                                    background: "var(--surface)",
+                                    color: "var(--text)",
+                                    borderColor: "var(--control-border)",
+                                  }
+                                : {
+                                    background: "var(--accent)",
+                                    color: "var(--on-accent)",
+                                    borderColor: "var(--control-border)",
+                                  }
+                            }
+                          >
+                            {initials || "OG"}
+                          </span>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-1.5">
+                              <span className="text-sm font-bold truncate">{p.name}</span>
+                              {p.isArchived && (
+                                <span
+                                  className="text-[10px] font-bold px-1 py-0.5 border shrink-0"
+                                  style={{
+                                    background: "var(--amber-bg)",
+                                    borderColor: "var(--amber-border)",
+                                    color: "var(--amber)",
+                                  }}
+                                >
+                                  Archived
+                                </span>
+                              )}
+                            </div>
+                            <div
+                              className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] font-mono-tabular"
+                              style={{
+                                color: isSelected ? "#e5e7eb" : "var(--muted)",
+                              }}
+                            >
+                              <span className="truncate">{p.code}</span>
+                              <span>{p.sprintCount} sprints</span>
+                              <span>{p.submissionCount} clips</span>
+                            </div>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
             </div>
           )}
 
-          <form onSubmit={handleOpenWatch} className="hairline-card p-5 space-y-3">
-            <h2 className="text-base font-bold text-[var(--ink)]">Watch a presentation</h2>
-            <p className="text-sm" style={{ color: "var(--muted)" }}>
-              Paste a sprint watch link or 11-character ID to play all team videos in order.
-            </p>
-            <input
-              className="field-input font-mono-tabular"
-              value={watchInput}
-              onChange={(e) => setWatchInput(e.target.value)}
-              placeholder="/watch/xxxxxxxxxxx or ID"
-            />
-            <button type="submit" className="btn-secondary w-full">
-              Open player
-            </button>
-          </form>
+          <div className="win-window">
+            <div className={`win-titlebar ${!watchOpen ? "win-titlebar-inactive" : ""}`}>
+              <span>Watch Player Launcher</span>
+              <button
+                type="button"
+                onClick={() => setWatchOpen((v) => !v)}
+                className="win-chrome-btn"
+                aria-label={watchOpen ? "Collapse watch launcher" : "Expand watch launcher"}
+              >
+                {watchOpen ? "_" : "+"}
+              </button>
+            </div>
+            {watchOpen && (
+              <form onSubmit={handleOpenWatch} className="p-3.5 space-y-3">
+                <p className="text-sm" style={{ color: "var(--muted)" }}>
+                  Paste a sprint watch link or 11-character ID to play team videos in order.
+                </p>
+                <input
+                  className="field-input font-mono-tabular"
+                  value={watchInput}
+                  onChange={(e) => setWatchInput(e.target.value)}
+                  placeholder="/watch/xxxxxxxxxxx or ID"
+                />
+                <button type="submit" className="btn-secondary w-full">
+                  Open player
+                </button>
+              </form>
+            )}
+          </div>
 
-          <div className="hairline-card p-5 space-y-3 text-sm" style={{ color: "var(--muted)" }}>
-            <h3 className="text-sm font-bold text-[var(--ink)]">How OG_Submission works</h3>
-            <ol className="space-y-2.5 text-xs sm:text-sm">
-              {[
-                "Project manager creates the project with member & faculty IDs and passwords.",
-                "Each member logs in and uploads their sprint video (timestamped in the project timezone).",
-                "Manager sets the presentation serial and Public/Private link status.",
-                "One watch link plays every member's video back to back.",
-              ].map((stepText, idx) => (
-                <li key={idx} className="flex items-start gap-2.5">
-                  <span
-                    className="w-5 h-5 rounded-full text-[11px] font-bold font-mono-tabular flex items-center justify-center shrink-0 mt-0.5"
-                    style={{
-                      background: "var(--accent-soft)",
-                      color: "var(--accent)",
-                    }}
-                  >
-                    {idx + 1}
-                  </span>
-                  <span>{stepText}</span>
-                </li>
-              ))}
-            </ol>
+          <div className="win-window">
+            <div className={`win-titlebar ${!guideOpen ? "win-titlebar-inactive" : ""}`}>
+              <span>How OG_Submission Works</span>
+              <button
+                type="button"
+                onClick={() => setGuideOpen((v) => !v)}
+                className="win-chrome-btn"
+                aria-label={guideOpen ? "Collapse guide window" : "Expand guide window"}
+              >
+                {guideOpen ? "_" : "+"}
+              </button>
+            </div>
+            {guideOpen && (
+              <div className="p-3.5">
+                <ol className="win-well p-3 space-y-2.5 text-xs sm:text-sm">
+                  {[
+                    "Project manager creates the project with member & faculty IDs and passwords.",
+                    "Each member logs in and uploads their sprint video (timestamped in the project timezone).",
+                    "Manager sets the presentation serial and Public/Private link status.",
+                    "One watch link plays every member's video back to back.",
+                  ].map((stepText, idx) => (
+                    <li key={idx} className="flex items-start gap-2.5">
+                      <span
+                        className="w-5 h-5 text-[11px] font-bold font-mono-tabular flex items-center justify-center shrink-0 mt-0.5 border"
+                        style={{
+                          background: "var(--surface)",
+                          borderColor: "var(--control-border)",
+                          color: "var(--text)",
+                        }}
+                      >
+                        {idx + 1}
+                      </span>
+                      <span className="text-[var(--text)]">{stepText}</span>
+                    </li>
+                  ))}
+                </ol>
+              </div>
+            )}
           </div>
         </aside>
       </section>

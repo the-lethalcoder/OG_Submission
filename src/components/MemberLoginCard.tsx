@@ -9,12 +9,14 @@ export default function MemberLoginCard({
   redirectTo,
   heading = "Sign in to a project",
   subtitle = "Use the project code, member ID, and password created for your team.",
+  embedded = false,
 }: {
   defaultProjectCode?: string;
   prefillProjectCode?: string;
   redirectTo?: string;
   heading?: string;
   subtitle?: string;
+  embedded?: boolean;
 }) {
   const router = useRouter();
   const [projectCode, setProjectCode] = useState(defaultProjectCode || prefillProjectCode);
@@ -23,6 +25,7 @@ export default function MemberLoginCard({
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const [collapsed, setCollapsed] = useState(false);
 
   useEffect(() => {
     if (prefillProjectCode && !defaultProjectCode) {
@@ -55,31 +58,37 @@ export default function MemberLoginCard({
     }
   }
 
-  return (
-    <form onSubmit={handleSubmit} className="studio-panel p-5 sm:p-6 space-y-5">
-      <div>
-        <h2 className="text-lg sm:text-xl font-bold tracking-tight text-[var(--ink)]">{heading}</h2>
-        <p className="text-sm mt-1" style={{ color: "var(--muted)" }}>
+  const formBody = (
+    <form onSubmit={handleSubmit} className="space-y-4">
+      {embedded ? (
+        <div>
+          <h2 className="text-lg font-bold text-[var(--text)]">{heading}</h2>
+          <p className="text-sm mt-0.5" style={{ color: "var(--muted)" }}>
+            {subtitle}
+          </p>
+        </div>
+      ) : (
+        <p className="text-sm" style={{ color: "var(--muted)" }}>
           {subtitle}
         </p>
-      </div>
+      )}
 
-      <div className="callout-banner px-4 py-3.5 flex items-start gap-3">
+      <div
+        className="callout-banner px-3.5 py-3 flex items-start gap-3"
+        style={{ borderLeft: "4px solid var(--accent)" }}
+      >
         <div
-          className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0 mt-0.5"
-          style={{ background: "var(--accent)", color: "#ffffff" }}
+          className="w-7 h-7 flex items-center justify-center shrink-0 mt-0.5 font-mono-tabular font-bold text-sm"
+          style={{ background: "var(--accent)", color: "var(--on-accent)" }}
+          aria-hidden="true"
         >
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true">
-            <path d="M12 9v4" />
-            <path d="M12 17h.01" />
-            <circle cx="12" cy="12" r="9" />
-          </svg>
+          !
         </div>
         <div>
-          <p className="text-base sm:text-lg font-bold tracking-tight text-[var(--ink)]">
+          <p className="text-sm sm:text-base font-bold text-[var(--text)]">
             Remember your Project Code &amp; Member ID
           </p>
-          <p className="text-xs sm:text-sm mt-0.5" style={{ color: "var(--accent-ink)" }}>
+          <p className="text-xs sm:text-sm mt-0.5" style={{ color: "var(--muted)" }}>
             Every member, manager, and faculty reviewer needs their Project Code, Member ID, and password to sign in.
           </p>
         </div>
@@ -88,18 +97,14 @@ export default function MemberLoginCard({
       {error ? (
         <div
           role="alert"
-          className="px-3.5 py-2.5 rounded-xl text-sm font-medium border flex items-center gap-2"
+          className="px-3 py-2 text-sm font-bold border"
           style={{
             background: "var(--warn-bg)",
             borderColor: "var(--warn-border)",
             color: "var(--warn)",
           }}
         >
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true">
-            <circle cx="12" cy="12" r="9" />
-            <path d="M15 9l-6 6M9 9l6 6" />
-          </svg>
-          <span>{error}</span>
+          {error}
         </div>
       ) : null}
 
@@ -107,25 +112,15 @@ export default function MemberLoginCard({
         <label className="field-label" htmlFor="login-project-code">
           Project code
         </label>
-        <div className="relative">
-          <span
-            className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--muted)]"
-            aria-hidden="true"
-          >
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <path d="M4 9h16M4 15h16M10 3L8 21M16 3l-2 18" />
-            </svg>
-          </span>
-          <input
-            id="login-project-code"
-            className="field-input font-mono-tabular !pl-9"
-            value={projectCode}
-            onChange={(e) => setProjectCode(e.target.value)}
-            placeholder="e.g. cse470-team-4a1b"
-            required
-            disabled={Boolean(defaultProjectCode)}
-          />
-        </div>
+        <input
+          id="login-project-code"
+          className="field-input font-mono-tabular"
+          value={projectCode}
+          onChange={(e) => setProjectCode(e.target.value)}
+          placeholder="e.g. cse470-team-4a1b"
+          required
+          disabled={Boolean(defaultProjectCode)}
+        />
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
@@ -133,45 +128,25 @@ export default function MemberLoginCard({
           <label className="field-label" htmlFor="login-member-code">
             Member / Faculty ID
           </label>
-          <div className="relative">
-            <span
-              className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--muted)]"
-              aria-hidden="true"
-            >
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <circle cx="12" cy="8" r="4" />
-                <path d="M4 20c0-3.3 3.6-6 8-6s8 2.7 8 6" />
-              </svg>
-            </span>
-            <input
-              id="login-member-code"
-              className="field-input font-mono-tabular !pl-9"
-              value={memberCode}
-              onChange={(e) => setMemberCode(e.target.value)}
-              placeholder="e.g. 24101279"
-              required
-            />
-          </div>
+          <input
+            id="login-member-code"
+            className="field-input font-mono-tabular"
+            value={memberCode}
+            onChange={(e) => setMemberCode(e.target.value)}
+            placeholder="e.g. 24101279"
+            required
+          />
         </div>
 
         <div>
           <label className="field-label" htmlFor="login-password">
             Password
           </label>
-          <div className="relative">
-            <span
-              className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--muted)]"
-              aria-hidden="true"
-            >
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <rect x="4" y="11" width="16" height="9" rx="2" />
-                <path d="M8 11V7a4 4 0 0 1 8 0v4" />
-              </svg>
-            </span>
+          <div className="flex items-stretch gap-1.5">
             <input
               id="login-password"
               type={showPassword ? "text" : "password"}
-              className="field-input !pl-9 !pr-14"
+              className="field-input flex-1 min-w-0"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="Enter password"
@@ -180,7 +155,7 @@ export default function MemberLoginCard({
             <button
               type="button"
               onClick={() => setShowPassword((prev) => !prev)}
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-xs font-medium px-1.5 py-0.5 rounded text-[var(--muted)] hover:text-[var(--ink)] hover:bg-[var(--surface-subtle)] transition-colors cursor-pointer"
+              className="btn-secondary text-xs px-2.5 shrink-0"
               aria-label={showPassword ? "Hide password" : "Show password"}
             >
               {showPassword ? "Hide" : "Show"}
@@ -189,16 +164,31 @@ export default function MemberLoginCard({
         </div>
       </div>
 
-      <button type="submit" disabled={loading} className="btn-primary w-full py-2.5 text-sm">
-        {loading ? (
-          <>
-            <span className="inline-block w-3.5 h-3.5 rounded-full border-2 border-white/30 border-t-white animate-spin" />
-            Signing in...
-          </>
-        ) : (
-          "Sign in"
-        )}
+      <button type="submit" disabled={loading} className="btn-primary w-full py-2 text-sm">
+        {loading ? "Signing in..." : "Sign in"}
       </button>
     </form>
+  );
+
+  if (embedded) {
+    return formBody;
+  }
+
+  return (
+    <div className="win-window">
+      <div className={`win-titlebar ${collapsed ? "win-titlebar-inactive" : ""}`}>
+        <span className="truncate">{heading}</span>
+        <button
+          type="button"
+          onClick={() => setCollapsed((v) => !v)}
+          className="win-chrome-btn"
+          aria-label={collapsed ? "Expand sign in window" : "Collapse sign in window"}
+          title={collapsed ? "Expand" : "Collapse"}
+        >
+          {collapsed ? "+" : "_"}
+        </button>
+      </div>
+      {!collapsed && <div className="p-4 sm:p-5">{formBody}</div>}
+    </div>
   );
 }

@@ -21,13 +21,18 @@ export default async function WatchPage({
 
   if (!data.authorized) {
     return (
-      <div className="max-w-[500px] mx-auto px-4 py-14 space-y-4">
-        <div className="hairline-card p-5 space-y-1.5">
-          <h1 className="text-lg font-semibold text-[var(--ink)]">Private sprint presentation</h1>
-          <p className="text-sm" style={{ color: "var(--muted)" }}>
-            <strong>{data.projectName}</strong> ({data.sprintTitle}) has been set to private by the
-            project manager. Sign in as a project member to watch.
-          </p>
+      <div className="max-w-[500px] mx-auto px-4 py-12 space-y-5">
+        <div className="win-window">
+          <div className="win-titlebar">
+            <span>Access Notice</span>
+          </div>
+          <div className="p-4 space-y-1.5">
+            <h1 className="text-base font-bold text-[var(--text)]">Private sprint presentation</h1>
+            <p className="text-sm" style={{ color: "var(--muted)" }}>
+              <strong>{data.projectName}</strong> ({data.sprintTitle}) has been set to private by the
+              project manager. Sign in as a project member to watch.
+            </p>
+          </div>
         </div>
 
         <MemberLoginCard
