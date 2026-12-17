@@ -81,6 +81,12 @@ export default function UnifiedSprintPlayer({
   const ytContainerRef = useRef<HTMLDivElement | null>(null);
   const ytPlayerRef = useRef<YTPlayerInstance | null>(null);
   const playerContainerRef = useRef<HTMLDivElement | null>(null);
+  const videoStageRef = useRef<HTMLDivElement | null>(null);
+  const [stageSize, setStageSize] = useState<{ width: number; height: number }>({
+    width: 0,
+    height: 0,
+  });
+  const [isPseudoFullscreen, setIsPseudoFullscreen] = useState(false);
 
   const [currentIndex, setCurrentIndex] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
@@ -113,6 +119,18 @@ export default function UnifiedSprintPlayer({
       window.dispatchEvent(new CustomEvent("og-timezone", { detail: DEFAULT_TIMEZONE }));
     };
   }, [timezone]);
+
+  useEffect(() => {
+    const el = videoStageRef.current;
+    if (!el) return;
+    const measure = () =>
+      setStageSize({ width: el.clientWidth, height: el.clientHeight });
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [currentIndex, isFullscreen, isPseudoFullscreen]);
 
   // Store resolved durations (fallback to 60s only before metadata loads if unknown)
   const [durations, setDurations] = useState<Record<string, number>>(() => {
@@ -467,11 +485,15 @@ export default function UnifiedSprintPlayer({
       } else if (e.key.toLowerCase() === "m") {
         e.preventDefault();
         setMuted((m) => !m);
+      } else if (e.key === "Escape" && isPseudoFullscreen) {
+        setIsPseudoFullscreen(false);
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   });
+
+  const isFsActive = isFullscreen || isPseudoFullscreen;
 
   function toggleFullscreen() {
     const doc = document as Document & {
@@ -491,17 +513,33 @@ export default function UnifiedSprintPlayer({
       } else if (doc.webkitExitFullscreen) {
         doc.webkitExitFullscreen().catch(() => {});
       }
+      setIsPseudoFullscreen(false);
+      return;
+    }
+
+    if (isPseudoFullscreen) {
+      setIsPseudoFullscreen(false);
       return;
     }
 
     if (el?.requestFullscreen) {
       el.requestFullscreen().catch(() => {
-        if (vid?.webkitEnterFullscreen) vid.webkitEnterFullscreen();
+        if (vid?.webkitEnterFullscreen) {
+          vid.webkitEnterFullscreen();
+        } else {
+          setIsPseudoFullscreen(true);
+        }
       });
     } else if (el?.webkitRequestFullscreen) {
-      el.webkitRequestFullscreen();
+      try {
+        el.webkitRequestFullscreen();
+      } catch {
+        setIsPseudoFullscreen(true);
+      }
     } else if (vid?.webkitEnterFullscreen) {
       vid.webkitEnterFullscreen();
+    } else {
+      setIsPseudoFullscreen(true);
     }
   }
 
@@ -610,12 +648,12 @@ export default function UnifiedSprintPlayer({
               <div
                 ref={playerContainerRef}
                 className={
-                  isFullscreen
-                    ? "flex flex-col w-screen h-screen bg-[#000000] overflow-hidden"
+                  isFsActive
+                    ? "fixed inset-0 z-50 flex flex-col w-screen h-dvh bg-[#000000] overflow-hidden"
                     : "win-window h-full flex flex-col"
                 }
               >
-                {!isFullscreen && (
+                {!isFsActive && (
                   <div className="win-titlebar">
                     <span className="truncate">
                       Sprint Player - {activeClip ? `${activeClip.displayName} (${currentIndex + 1}/${clips.length})` : sprintTitle}
@@ -626,36 +664,68 @@ export default function UnifiedSprintPlayer({
                   </div>
                 )}
 
-                <div className={!isFullscreen ? "p-2.5 sm:p-3 space-y-3" : "flex flex-col flex-1 min-h-0"}>
+                <div className={!isFsActive ? "p-2.5 sm:p-3 space-y-3" : "flex flex-col flex-1 min-h-0"}>
                   {/* Sunken Black Video Screen */}
                   <div
+                    ref={videoStageRef}
                     className={
-                      isFullscreen
-                        ? "relative flex-1 min-h-0 bg-black flex items-center justify-center"
-                        : "relative aspect-video bg-black flex items-center justify-center border border-[var(--control-border)]"
+                      isFsActive
+                        ? "relative w-full flex-1 min-h-0 bg-black overflow-hidden"
+                        : "relative w-full aspect-video bg-black overflow-hidden border border-[var(--control-border)]"
                     }
-                    style={!isFullscreen ? { boxShadow: "var(--shadow-sunken)" } : undefined}
+                    style={!isFsActive ? { boxShadow: "var(--shadow-sunken)" } : undefined}
                   >
                     {activeClip?.sourceType === "youtube" && activeClip.externalId ? (
                       <div
                         ref={ytContainerRef}
-                        className="w-full h-full [&>div]:w-full [&>div]:h-full [&_iframe]:w-full [&_iframe]:h-full"
+                        className="absolute inset-0 w-full h-full [&>div]:w-full [&>div]:h-full [&_iframe]:w-full [&_iframe]:h-full"
                       />
                     ) : isDriveIframe && activeClip?.externalId ? (
-                      <iframe
-                        key={activeClip.id}
-                        src={`https://drive.google.com/file/d/${activeClip.externalId}/preview`}
-                        className="w-full h-full border-0"
-                        allow="autoplay; fullscreen"
-                        allowFullScreen
-                        title={`${activeClip.displayName} sprint video`}
-                      />
+                      (() => {
+                        const virtualW = 960;
+                        const virtualH = 540;
+                        const useScaledDesktopFrame =
+                          stageSize.width > 0 &&
+                          (stageSize.width < 768 ||
+                            (stageSize.height > 0 && stageSize.height < 440));
+                        const scale = useScaledDesktopFrame
+                          ? stageSize.height > 0
+                            ? Math.min(stageSize.width / virtualW, stageSize.height / virtualH)
+                            : stageSize.width / virtualW
+                          : 1;
+                        return (
+                          <iframe
+                            key={activeClip.id}
+                            src={`https://drive.google.com/file/d/${activeClip.externalId}/preview`}
+                            className={
+                              useScaledDesktopFrame
+                                ? "absolute border-0"
+                                : "absolute inset-0 w-full h-full border-0"
+                            }
+                            style={
+                              useScaledDesktopFrame
+                                ? {
+                                    width: `${virtualW}px`,
+                                    height: `${virtualH}px`,
+                                    left: "50%",
+                                    top: "50%",
+                                    transform: `translate(-50%, -50%) scale(${scale})`,
+                                    transformOrigin: "center center",
+                                  }
+                                : undefined
+                            }
+                            allow="autoplay; fullscreen"
+                            allowFullScreen
+                            title={`${activeClip.displayName} sprint video`}
+                          />
+                        );
+                      })()
                     ) : playableVideoSrc ? (
                       <video
                         key={activeClip.id}
                         ref={videoRef}
                         src={playableVideoSrc}
-                        className="w-full h-full object-contain"
+                        className="absolute inset-0 w-full h-full object-contain"
                         playsInline
                         onClick={togglePlayPause}
                         onDoubleClick={toggleFullscreen}
@@ -709,7 +779,9 @@ export default function UnifiedSprintPlayer({
                         }}
                       />
                     ) : (
-                      <div className="text-white text-sm">Video URL unavailable</div>
+                      <div className="absolute inset-0 flex items-center justify-center text-white text-sm">
+                        Video URL unavailable
+                      </div>
                     )}
 
                     {/* Video Loading / Buffering Portion Overlay */}
@@ -763,8 +835,8 @@ export default function UnifiedSprintPlayer({
                       </div>
                     )}
 
-                    {/* Presenter Overlay Plate */}
-                    {activeClip && (
+                    {/* Presenter Overlay Plate (kept clear of Drive iframe controls) */}
+                    {activeClip && !isDriveIframe && (
                       <div className="absolute top-2.5 left-2.5 max-w-[calc(100%-20px)] truncate px-2.5 py-1 bg-[#000080] border border-white text-white text-[11px] sm:text-xs flex items-center gap-2">
                         <span className="font-mono-tabular font-bold shrink-0">
                           {currentIndex + 1}/{clips.length}
@@ -786,13 +858,13 @@ export default function UnifiedSprintPlayer({
 
                   {/* Multi-Segment Timeline & Transport Toolbar */}
                   <div
-                    className="space-y-2.5"
+                    className="space-y-2.5 shrink-0"
                     style={
-                      isFullscreen
+                      isFsActive
                         ? {
                             background: "#18181b",
                             color: "#ffffff",
-                            padding: "12px 16px",
+                            padding: "10px 12px",
                             borderTop: "1px solid #555555",
                           }
                         : undefined
@@ -802,7 +874,7 @@ export default function UnifiedSprintPlayer({
                     <div
                       className="flex items-center justify-between text-[11px] px-2.5 py-1 border min-h-[26px]"
                       style={
-                        isFullscreen
+                        isFsActive
                           ? { background: "#000000", borderColor: "#555555", color: "#ffffff" }
                           : {
                               background: "var(--surface-well)",
@@ -813,7 +885,7 @@ export default function UnifiedSprintPlayer({
                       }
                     >
                       {hoveredSegIdx !== null && clips[hoveredSegIdx] ? (
-                        <span className="font-bold truncate" style={{ color: isFullscreen ? "#93c5fd" : "var(--accent)" }}>
+                        <span className="font-bold truncate" style={{ color: isFsActive ? "#93c5fd" : "var(--accent)" }}>
                           Jump to Part {hoveredSegIdx + 1}: {clips[hoveredSegIdx].displayName}{" "}
                           <span className="font-mono-tabular">
                             ({(durations[clips[hoveredSegIdx].id] ?? clips[hoveredSegIdx].durationSeconds)
@@ -834,7 +906,7 @@ export default function UnifiedSprintPlayer({
                       )}
                       <span className="font-mono-tabular font-bold shrink-0 ml-2 flex items-center gap-2">
                         {!isDriveIframe && (
-                          <span style={{ color: isFullscreen ? "#93c5fd" : "var(--muted)" }}>
+                          <span style={{ color: isFsActive ? "#93c5fd" : "var(--muted)" }}>
                             Loaded {bufferedPct}%
                           </span>
                         )}
@@ -846,7 +918,7 @@ export default function UnifiedSprintPlayer({
                     <div
                       className="flex items-center gap-1 w-full h-4 p-0.5 border"
                       style={
-                        isFullscreen
+                        isFsActive
                           ? { background: "#000000", borderColor: "#555555" }
                           : {
                               background: "var(--surface-well)",
@@ -888,7 +960,7 @@ export default function UnifiedSprintPlayer({
                             }}
                             style={{
                               width: `${widthPct}%`,
-                              background: isFullscreen ? "#27272a" : "var(--surface)",
+                              background: isFsActive ? "#27272a" : "var(--surface)",
                             }}
                             className="relative h-full overflow-hidden cursor-pointer border-0 p-0"
                           >
@@ -897,7 +969,7 @@ export default function UnifiedSprintPlayer({
                                 className="absolute inset-y-0 left-0 block transition-[width] duration-150"
                                 style={{
                                   width: `${segBufferedPct}%`,
-                                  background: isFullscreen ? "#3f3f46" : "#93c5fd",
+                                  background: isFsActive ? "#3f3f46" : "#93c5fd",
                                 }}
                               />
                             )}
@@ -915,8 +987,8 @@ export default function UnifiedSprintPlayer({
                     </div>
 
                     {/* Raised Transport Control Bar */}
-                    <div className="flex items-center justify-between gap-2 flex-wrap text-xs">
-                      <div className="flex items-center gap-1.5">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                      <div className="flex items-center gap-1.5 flex-wrap">
                         <button
                           type="button"
                           onClick={() => selectClip(currentIndex - 1, isPlaying, 0)}
@@ -925,19 +997,15 @@ export default function UnifiedSprintPlayer({
                         >
                           Prev
                         </button>
-                        <button
-                          type="button"
-                          onClick={togglePlayPause}
-                          disabled={isDriveIframe}
-                          title={
-                            isDriveIframe
-                              ? "Use the Play/Pause controls inside the Google Drive player above"
-                              : undefined
-                          }
-                          className="btn-primary text-xs py-1 px-4 min-h-[32px]"
-                        >
-                          {isPlaying ? "Pause" : "Play"}
-                        </button>
+                        {!isDriveIframe && (
+                          <button
+                            type="button"
+                            onClick={togglePlayPause}
+                            className="btn-primary text-xs py-1 px-4 min-h-[32px]"
+                          >
+                            {isPlaying ? "Pause" : "Play"}
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => selectClip(currentIndex + 1, isPlaying, 0)}
@@ -949,7 +1017,7 @@ export default function UnifiedSprintPlayer({
                         <span
                           className="font-mono-tabular px-2 py-1 border"
                           style={
-                            isFullscreen
+                            isFsActive
                               ? { background: "#000", borderColor: "#555", color: "#fff" }
                               : {
                                   background: "var(--surface-well)",
@@ -964,50 +1032,51 @@ export default function UnifiedSprintPlayer({
                         </span>
                       </div>
 
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        {isDriveIframe && (
+                      <div className="flex items-center justify-between sm:justify-end gap-1.5 flex-wrap">
+                        {isDriveIframe ? (
                           <span
-                            className="text-[11px] font-bold px-2 py-1 border"
+                            className="text-[11px] font-bold px-2 py-1 border flex-1 sm:flex-none text-center truncate"
                             style={{
                               color: "var(--amber)",
                               background: "var(--amber-bg)",
                               borderColor: "var(--amber-border)",
                             }}
                           >
-                            Use built-in Drive controls in video
+                            Use controls inside Drive player
                           </span>
+                        ) : (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => setMuted((m) => !m)}
+                              className="btn-secondary text-xs py-1 px-2.5 min-h-[32px]"
+                            >
+                              {muted ? "Unmute" : "Mute"}
+                            </button>
+                            <DesktopSelect
+                              ariaLabel="Playback speed"
+                              value={String(playbackRate)}
+                              options={[
+                                { value: "1", label: "1x" },
+                                { value: "1.25", label: "1.25x" },
+                                { value: "1.5", label: "1.5x" },
+                                { value: "2", label: "2x" },
+                              ]}
+                              onChange={(val) => setPlaybackRate(Number(val))}
+                              className="w-20"
+                              buttonClassName="text-xs font-mono-tabular min-h-[32px]"
+                              menuAlign="right"
+                              openUpwards
+                            />
+                          </>
                         )}
                         <button
                           type="button"
-                          disabled={isDriveIframe}
-                          onClick={() => setMuted((m) => !m)}
-                          className="btn-secondary text-xs py-1 px-2.5 min-h-[32px]"
-                        >
-                          {muted ? "Unmute" : "Mute"}
-                        </button>
-                        <DesktopSelect
-                          ariaLabel="Playback speed"
-                          value={String(playbackRate)}
-                          disabled={isDriveIframe}
-                          options={[
-                            { value: "1", label: "1x" },
-                            { value: "1.25", label: "1.25x" },
-                            { value: "1.5", label: "1.5x" },
-                            { value: "2", label: "2x" },
-                          ]}
-                          onChange={(val) => setPlaybackRate(Number(val))}
-                          className="w-20"
-                          buttonClassName="text-xs font-mono-tabular min-h-[32px]"
-                          menuAlign="right"
-                          openUpwards
-                        />
-                        <button
-                          type="button"
                           onClick={toggleFullscreen}
-                          aria-label={isFullscreen ? "Exit fullscreen" : "Enter fullscreen"}
+                          aria-label={isFsActive ? "Exit fullscreen" : "Enter fullscreen"}
                           className="btn-secondary text-xs py-1 px-2.5 min-h-[32px]"
                         >
-                          {isFullscreen ? "Exit fullscreen" : "Fullscreen"}
+                          {isFsActive ? "Exit fullscreen" : "Fullscreen"}
                         </button>
                       </div>
                     </div>
